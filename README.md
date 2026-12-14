@@ -1,141 +1,120 @@
-# pco-lyrics-check
+# Lyrics Check for ProPresenter and Planning Center
 
-Checks that the slides ProPresenter pulled from Planning Center contain the
-lyrics and the song sequence Planning Center says they should.
+**Do the words on your slides match the song in Planning Center?** This little app checks, and tells you exactly what's different and the quickest way to fix it.
 
-ProPresenter's own Planning Center integration stays the starting point. This
-tool runs afterwards, read-only, and reports anything that differs. It never
-changes ProPresenter or Planning Center.
+It compares every song in your service plan, line by line and in the order Planning Center says it should be sung. It never changes anything in ProPresenter or Planning Center. It only looks and tells you.
 
-## What it checks
+---
 
-For each song in the service plan it takes the arrangement chosen in Planning
-Center (its lyrics and its sequence, e.g. Verse 1, Chorus, Verse 2, Chorus) and
-compares the words, in playback order, with the words ProPresenter will
-actually show for that arrangement.
+## What you need
 
-- Planning Center is treated as correct.
-- Compared: the words and their order, including repeats.
-- Ignored: capitalisation, punctuation, line breaks, how words are split across
-  slides or groups, apostrophe spellings (`myst'ry` = `mystery`) and hyphenation
-  (`a-live` = `alive`).
-- Not lyrics, so ignored: performance directions in Planning Center lyrics such
-  as `<i>(repeat last line 2x)</i>`, and sequence entries with no lyrics.
+- A **Mac** with **ProPresenter** (version 7.9 or newer; tested with ProPresenter 22) that is already connected to Planning Center.
+- A **Planning Center Services** login.
+- About 10 minutes, once.
 
-Each difference is printed with the Planning Center section it falls in and a
-few words of context, and saved to `reports/YYYY-MM-DD.txt`. A macOS
-notification says whether everything matched.
+---
 
-## Install on a Mac
+## Get it
 
-Requirements: macOS, ProPresenter 7 or later with the network API turned on
-(Settings > Network), and Apple's command line tools (`xcode-select --install`).
+1. At the top of this page, click the green **Code** button, then **Download ZIP**.
+2. Open your **Downloads** folder and double-click the ZIP to unpack it.
+3. Open the unpacked folder and **double-click `Lyrics Check.command`**.
 
-```
-git clone <this repo> pco-lyrics-check
-cd pco-lyrics-check
-./install.sh
-```
+A page opens in your web browser. That's the app.
 
-The installer asks for:
+**If your Mac says it "cannot be opened" or "can't verify the developer":** this is normal for anything downloaded outside the App Store. Right-click (or Control-click) `Lyrics Check.command`, choose **Open**, then click **Open**. On newer Macs you may instead need to go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to the message about this file.
 
-1. the ProPresenter network API port,
-2. your Planning Center service type name (for example `Worship Service`),
-3. a Planning Center Personal Access Token: an Application ID and a Secret,
-   created at https://api.planningcenteronline.com/oauth/applications.
+**If it asks to install "command line developer tools":** click **Install**, wait for it to finish (a few minutes), then double-click `Lyrics Check.command` again. This is a free add-on from Apple.
 
-The token goes into your login Keychain (`pco-app-id`, `pco-secret`). It is
-never written to a file in this folder.
+---
 
-It then installs a LaunchAgent so the check runs every time you log in. Remove
-it with `./uninstall.sh`.
+## First-time setup
 
-## Status page
+The page opens on a **Setup** tab with six steps. Each one ticks itself off when it's done, so you can leave and come back. Here is what you'll do.
 
-```
-./ui.sh
-```
+### 1. In ProPresenter: turn on the network
+Open ProPresenter, then the menu **ProPresenter → Settings → Network**, and tick **Enable Network**. (The app can also open ProPresenter for you with this turned on if it's closed.)
 
-Opens a page in your browser (it only listens on this computer) with:
+### 2. In Planning Center: make a token
+1. Go to [api.planningcenteronline.com/oauth/applications](https://api.planningcenteronline.com/oauth/applications) and sign in.
+2. Scroll to **Personal Access Tokens** and click **New Personal Access Token**.
+3. Name it anything, like "Lyrics Check", and create it.
+4. Copy the **Application ID** and the **Secret**. The Secret is only shown once, so keep that page open until you've pasted it into the app.
+5. Paste both into the Setup page and click **Save and test**.
 
-- **Results:** each song with a ✓ or ✕, and for every difference the words
-  Planning Center has next to the words ProPresenter has, highlighted.
-- **Fixing a song:** ProPresenter's network API cannot edit slide text (the spec
-  has no endpoint for it), so fixes are guided, not automatic. For each song the
-  page has **Show in ProPresenter** (selects the song in ProPresenter's window;
-  nothing goes on screen), **Copy correct text** for each difference (the
-  original Planning Center wording and line breaks), **Copy all correct lyrics**,
-  and **I fixed it, re-check**.
-- **Run check now:** re-check after you fix something in ProPresenter, optionally
-  for a specific plan date.
-- **History:** the last 60 checks.
-- **Settings:** service type, ProPresenter address, wait time, notifications;
-  a "Test connections" button; the Planning Center login (paste the Application
-  ID and Secret, replace or remove them); and install/remove for the login job.
+They're checked with Planning Center first, then kept in your Mac's Keychain (the same place your passwords live). They are never saved in a file.
 
-When the login job finds problems it opens this page for you automatically. If
-everything matches you only get a notification. The page shuts itself down after
-four hours without use.
+### 3. Choose your service
+Pick the service your plans live under (for example "Sunday Worship").
 
-**Planning Center login in the page.** Pasted values are first tried against
-Planning Center, and are only saved if it accepts them, so a typo can't replace
-a working login. They are stored in your login Keychain through macOS's
-`security` tool (the same as `./install.sh`), and the page never shows the Secret
-again. While `security` runs, the values are briefly visible to other programs
-running as you. You can also set the login in Terminal:
-`security add-generic-password -U -a "$USER" -s pco-app-id -w` (and `pco-secret`).
+### 4. In ProPresenter: bring in the plan
+1. In ProPresenter's Settings, log in to **Planning Center** (look under *Services*, or *Integrations* in newer versions) and click **Allow**.
+2. Click the **+** next to the library and choose **Planning Center Service**.
+3. Pick your service and the plan, then **Select**. It appears as a playlist named after the date.
+4. Songs with the same name as one in your library link automatically. For any that don't, click **Link** and choose the song.
 
-## What happens at login
+### 5. Run the first check
+Press **Run the check**. You'll see the results in a few seconds.
 
-1. Waits (up to `wait_minutes`) for the network and for ProPresenter's API.
-2. Picks today's plan in Planning Center, or the next upcoming one.
-3. Waits for ProPresenter to have a playlist with the plan's date as its name,
-   which is what ProPresenter's Planning Center sync creates. If your sync needs
-   a manual click, do it and the check carries on.
-4. Compares, saves the result, and shows a notification. If anything differs it
-   also opens the status page.
+### 6. Run it automatically
+Turn on **Run it automatically**. From then on, the check runs by itself every time you start this Mac and sign in. If everything matches you just get a notification. If something is different, the results page opens.
 
-If it can't run (no network, ProPresenter closed, wrong login) you get a
-notification saying why, and the reason is recorded in History.
+---
 
-## Run it by hand
+## Every Sunday
 
-```
-python3 -I check.py                    # today's plan, or the next one
-python3 -I check.py --date 2026-12-13  # a specific plan
-python3 -I check.py --no-notify
-python3 -I check.py --test-credentials
-python3 -I check.py --test-connections   # JSON: is ProPresenter / Planning Center reachable
-```
+1. Turn on the computer and sign in. (Make sure the week's plan has been brought into ProPresenter as in step 4, and ProPresenter is open.)
+2. You'll get a notification, or the results page will open by itself.
+3. Fix anything it flags, press **I fixed it, re-check**, and you're done.
 
-Exit code: 0 all songs match, 1 mismatches found, 2 could not run.
+---
 
-## Configuration (`config.json`)
+## Reading the results
 
-| key | meaning |
+Each song is either a green **Matches** or shows what's different. Planning Center is treated as the correct version. The two columns show what Planning Center says and what ProPresenter has, with the differing words highlighted.
+
+| You see | It means |
 |---|---|
-| `service_type_name` | Planning Center service type, matched by name |
-| `service_type_id` | optional; use instead of the name if you prefer |
-| `propresenter_url` | ProPresenter network API, e.g. `http://localhost:1025` |
-| `wait_minutes` | how long to wait for the network, ProPresenter and the playlist |
-| `notify` | show macOS notifications |
-| `launch_propresenter` | open ProPresenter if it isn't running |
-| `ui_port` | port for the status page (default 8765) |
+| **Different words** | The words aren't the same. |
+| **Missing in ProPresenter** | Planning Center plays a section that ProPresenter doesn't. |
+| **Extra in ProPresenter** | ProPresenter plays something Planning Center doesn't. |
+| **Found it: Planning Center's "Verse 3" is ProPresenter's "Verse 5"** | The right words are in the song, but ProPresenter is playing the wrong group. ProPresenter picks groups by name. |
+| **Easiest fix** | The exact order of groups ProPresenter should play to match Planning Center. |
+| **Start over from SongSelect (CCLI)** | The song is far off. See below. |
 
-## Files
+Capital letters, punctuation, line breaks and apostrophe spellings (like *myst'ry* and *mystery*) are ignored. Only the words and their order count.
 
-- Log: `~/Library/Logs/pco-lyrics-check.log` (status page: `pco-lyrics-check-ui.log`)
-- Reports: `reports/` (text) and `runs/` (the same results as JSON, which the page reads)
-- `check.py` the checker, `ui.py` + `ui/index.html` the status page, `agent.py` the login job
-- Tests: `python3 -I -m unittest discover -s tests`
+### Fixing a song
+- **Small wording differences:** use **Show in ProPresenter** to jump to the song, then **Copy correct text** to paste the right words in.
+- **Wrong verse playing:** follow the **Easiest fix** order, either by editing the song's arrangement in ProPresenter or by renaming its groups so the names match Planning Center's.
+- **Way off, or lots to fix:** it's usually quicker to **delete the song from ProPresenter and import it again from SongSelect (CCLI)**. Planning Center's lyrics most likely came from there too. Deleting removes the song everywhere in ProPresenter, so make sure no other playlist still needs the old copy.
 
-## Limits
+After fixing, press **I fixed it, re-check** to confirm.
 
-- Section headers in Planning Center lyrics are recognised when they are one of
-  Intro, Verse, Chorus, Pre-Chorus, Bridge, Tag, Turn, Interlude, Instrumental,
-  Ending, Outro, Refrain, Coda, Vamp, Hook, Channel, Solo, Breakdown (optionally
-  numbered). A song using other header names may produce false differences.
-- Songs in the plan are matched to ProPresenter presentations by title, so a
-  song whose title differs a lot between the two systems will be reported as not
-  found.
-- It reports differences; it does not decide which side contains the typo.
+---
+
+## If something goes wrong
+
+| Message | What to do |
+|---|---|
+| *ProPresenter isn't running* | Open ProPresenter, or use the button on the **Setup** tab. |
+| *Its network setting is off* | ProPresenter → Settings → Network → tick **Enable Network**. |
+| *ProPresenter is now using port …* | Click **Use the new port** on the Setup tab. |
+| *ProPresenter has no playlist named …* | The plan hasn't been brought into ProPresenter yet (Setup step 4). |
+| *Planning Center rejected that login* | Make a new token (Setup step 2) and paste it in again. |
+| The page doesn't open | Double-click `Lyrics Check.command` again. |
+| Nothing happens on startup | Check **Settings → Run at startup** says *On*. |
+
+---
+
+## Privacy
+
+Everything stays on your Mac. The app only talks to Planning Center (to read your plan's songs) and to ProPresenter on your own computer. Your Planning Center login is stored in the Mac Keychain.
+
+## Turning it off or removing it
+
+On the **Setup** tab, turn off **Run it automatically**. To remove the app, delete the folder. To also remove your saved login, open **Keychain Access** and delete the two items starting with `pco-`.
+
+---
+
+*Developers: see [DEVELOPERS.md](DEVELOPERS.md).*

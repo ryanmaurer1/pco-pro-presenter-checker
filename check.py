@@ -321,14 +321,16 @@ class ProPresenter:
         if order is None:
             order = [g["uuid"] for g in pres["groups"]]
             notes.append("arrangement not found in ProPresenter; compared all groups in library order")
+        def group_words(g):
+            return words(" ".join(s.get("text") or "" for s in g["slides"] if s.get("enabled", True)))
+
         out = []
         for gid in order:
-            g = groups[gid]
-            slides = [s for s in g["slides"] if s.get("enabled", True)]
-            w = words(" ".join(s.get("text") or "" for s in slides))
+            w = group_words(groups[gid])
             if w:
-                out.append({"name": g["name"], "words": w})
-        return out, notes
+                out.append({"name": groups[gid]["name"], "words": w})
+        library = [{"name": g["name"], "words": group_words(g)} for g in pres["groups"]]
+        return out, notes, [g for g in library if g["words"]]
 
 
 # --- comparison --------------------------------------------------------------
@@ -430,6 +432,65 @@ def compare(pco_secs, pp_secs):
     return issues, notes
 
 
+def norm_name(name):
+    """'Chorus 1' and 'Chorus' are the same group name; 'Verse 3' and 'Verse 5' are not."""
+    n = re.sub(r"[^a-z0-9]", "", name.lower())
+    return n[:-1] if len(n) > 1 and n.endswith("1") and n[-2].isalpha() else n
+
+
+def best_group(section_words, library, threshold=0.85):
+    """The ProPresenter group whose words are (nearly) this Planning Center section, if any."""
+    best = None
+    for g in library:
+        r = difflib.SequenceMatcher(None, section_words, g["words"], autojunk=False).ratio()
+        if r >= threshold and (best is None or r > best[0]):
+            best = (r, g)
+    return best
+
+
+def locate_elsewhere(issues, pco_secs, library):
+    """Mark issues whose Planning Center words exist in ProPresenter under a different
+    group name, e.g. PCO's 'Verse 3' is ProPresenter's 'Verse 5'."""
+    for i in issues:
+        if i["kind"] == "extra" or not pco_secs:
+            continue
+        found, seen = [], set()
+        for n in range(i["first"], i["last"] + 1):
+            sec = pco_secs[n]
+            if sec["name"] in seen:
+                continue
+            seen.add(sec["name"])
+            hit = best_group(sec["words"], library)
+            if hit and norm_name(hit[1]["name"]) != norm_name(sec["name"]):
+                found.append({"section": sec["name"], "group": hit[1]["name"]})
+        if found:
+            i["elsewhere"] = found
+
+
+def suggest_groups(pco_secs, library):
+    """If every Planning Center section is somewhere in the ProPresenter song, the
+    group names to play, in order. None when some section isn't there at all."""
+    names = []
+    for sec in pco_secs:
+        hit = best_group(sec["words"], library)
+        if not hit:
+            return None
+        names.append(hit[1]["name"])
+    return names
+
+
+def similarity(pco_secs, pp_secs):
+    """0 to 1: how alike the words ProPresenter plays are to Planning Center's."""
+    a, _ = flatten(pco_secs)
+    b, _ = flatten(pp_secs)
+    return round(difflib.SequenceMatcher(None, a, b, autojunk=False).ratio(), 2)
+
+
+def needs_fresh_start(similarity_, issue_count):
+    """Too far off to fix line by line: recommend re-importing the song."""
+    return issue_count > 0 and (similarity_ < 0.8 or issue_count >= 4)
+
+
 def describe(issue):
     where = "%s (PCO position %d)" % (issue["section"], issue["position"]) if issue["section"] else "start"
     pco, pp = clip(issue["pco"].split()), clip(issue["pp"].split())
@@ -490,8 +551,15 @@ def run(target):
         used.add(best)
         item = pp_items[best]
         pco_secs, warns, pco_notes = expected_sections(song["arrangement"])
-        pp_secs, pnotes = pp.sections(item)
+        pp_secs, pnotes, library = pp.sections(item)
         issues, notes = compare(pco_secs, pp_secs)
+        locate_elsewhere(issues, pco_secs, library)
+        entry["similarity"] = similarity(pco_secs, pp_secs)
+        entry["start_fresh"] = needs_fresh_start(entry["similarity"], len(issues))
+        if issues:
+            suggestion = suggest_groups(pco_secs, library)
+            if suggestion and suggestion != [g["name"] for g in pp_secs]:
+                entry["suggested_groups"] = suggestion
         pp_arr = item["presentation_info"].get("arrangement_name") or ""
         entry["pp_arrangement"] = pp_arr
         entry["pp_uuid"] = item["presentation_info"]["presentation_uuid"]

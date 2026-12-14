@@ -130,6 +130,58 @@ class Comparing(unittest.TestCase):
 
 
 
+class FindingTheRightGroup(unittest.TestCase):
+    LIBRARY = [
+        {"name": "Verse 3", "words": check.words("sages leave your contemplations brighter visions beam afar")},
+        {"name": "Verse 5", "words": check.words("sinners wrung with true repentance doomed for guilt to endless pains")},
+        {"name": "Chorus", "words": check.words("come and worship come and worship worship christ the newborn king")},
+    ]
+
+    def sec(self, name, text):
+        return {"name": name, "words": check.words(text)}
+
+    def test_pco_verse_3_is_found_as_propresenters_verse_5(self):
+        pco = [self.sec("Verse 3", "Sinners wrung with true repentance doomed for guilt to endless pains")]
+        pp = [{"name": "Verse 3", "words": self.LIBRARY[0]["words"]}]
+        issues, _ = check.compare(pco, pp)
+        check.locate_elsewhere(issues, pco, self.LIBRARY)
+        self.assertEqual(issues[0]["elsewhere"], [{"section": "Verse 3", "group": "Verse 5"}])
+
+    def test_same_named_group_with_a_typo_is_not_called_a_mislabel(self):
+        pco = [self.sec("Verse 5", "Sinners wrung with true repentance doomed for guilt to endless pain")]
+        pp = [{"name": "Verse 5", "words": self.LIBRARY[1]["words"]}]
+        issues, _ = check.compare(pco, pp)
+        check.locate_elsewhere(issues, pco, self.LIBRARY)
+        self.assertNotIn("elsewhere", issues[0])
+
+    def test_chorus_and_chorus_1_are_the_same_name(self):
+        self.assertEqual(check.norm_name("Chorus 1"), check.norm_name("Chorus"))
+        self.assertNotEqual(check.norm_name("Verse 3"), check.norm_name("Verse 5"))
+        self.assertNotEqual(check.norm_name("Chorus 2"), check.norm_name("Chorus"))
+
+    def test_suggested_groups_in_playback_order(self):
+        pco = [self.sec("Verse 3", "Sinners wrung with true repentance doomed for guilt to endless pains"),
+               self.sec("Chorus 1", "Come and worship come and worship worship Christ the newborn King")]
+        self.assertEqual(check.suggest_groups(pco, self.LIBRARY), ["Verse 5", "Chorus"])
+
+    def test_no_suggestion_when_a_section_is_nowhere(self):
+        pco = [self.sec("Verse 9", "words that appear nowhere in the song at all")]
+        self.assertIsNone(check.suggest_groups(pco, self.LIBRARY))
+
+
+class StartingFresh(unittest.TestCase):
+    def test_a_few_small_differences_are_fixed_in_place(self):
+        self.assertFalse(check.needs_fresh_start(0.99, 1))
+        self.assertFalse(check.needs_fresh_start(0.93, 3))
+
+    def test_many_differences_or_a_very_different_song_mean_start_over(self):
+        self.assertTrue(check.needs_fresh_start(0.93, 4))
+        self.assertTrue(check.needs_fresh_start(0.69, 2))
+
+    def test_a_matching_song_never_needs_it(self):
+        self.assertFalse(check.needs_fresh_start(0.5, 0))
+
+
 class ProPresenterStatus(unittest.TestCase):
     URL = "http://localhost:1025"
 

@@ -121,6 +121,8 @@
   details.correct pre { margin: 6px 0 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line);
                         border-radius: 8px; white-space: pre-wrap; font: inherit; overflow-wrap: anywhere; }
   .songbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 0 2px; }
+  .found { margin-top: 8px; padding: 8px 12px; border-radius: 8px; background: var(--bg); border-left: 3px solid var(--accent); }
+  .found p { margin: 0; }
   .step-head { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
   .step-head h2 { margin: 0; flex: 1; }
   .num { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center;
@@ -278,7 +280,31 @@ function issueView(i, s) {
     el("div", { class: "cmp" },
       el("div", { class: "side" }, el("div", { class: "label", text: "Planning Center says" }), left),
       el("div", { class: "side" }, el("div", { class: "label", text: "ProPresenter has" }), right)),
+    elsewhereView(i),
     fixView(i, s));
+}
+
+function elsewhereView(i) {
+  if (!i.elsewhere || !i.elsewhere.length) return null;
+  return el("div", { class: "found" }, i.elsewhere.map((e) => el("p", {},
+    el("strong", { text: "Found it: " }),
+    "Planning Center’s “" + e.section + "” is ProPresenter’s “" + e.group + "”.")));
+}
+
+const strongFresh = (s) => !!s.start_fresh && !s.suggested_groups;
+
+function freshStartView(s) {
+  const strong = strongFresh(s);
+  return el("details", { class: "correct", open: strong, style: strong ? "margin-top:12px" : "" },
+    el("summary", { text: strong ? "Quickest fix: start over from SongSelect (CCLI)" : "Still not right? Start over from SongSelect (CCLI)" }),
+    el("div", { class: "found", style: "margin-top:6px" },
+      strong ? el("p", {}, el("strong", { text: "There’s a lot to fix here. " }),
+        "It’s usually faster to replace the whole song than to correct it line by line.") : null,
+      el("p", { text: "Planning Center’s lyrics most likely came from SongSelect too, so a fresh copy from there should match." }),
+      el("ol", { class: "how" },
+        el("li", { text: "In ProPresenter, right-click this song in your library and choose Delete. (This removes it everywhere in ProPresenter, so make sure no other playlist still needs the old copy.)" }),
+        el("li", { text: "Open the plan’s playlist. The song’s item is now unlinked. Click it, choose Search SongSelect, pick the song, and choose Import and Link. This needs your SongSelect login in ProPresenter’s settings." }),
+        el("li", { text: "Come back here and press “I fixed it, re-check”." }))));
 }
 
 function fixView(i, s) {
@@ -301,7 +327,11 @@ function songBar(s, run) {
     } }));
   }
   bar.append(el("button", { class: "sm primary", text: "I fixed it, re-check", onclick: () => recheck(run) }), msg);
-  return bar;
+  if (!s.suggested_groups) return bar;
+  return el("div", {}, bar, el("div", { class: "found" },
+    el("p", {}, el("strong", { text: "Easiest fix: " }), "all of Planning Center’s words are already in this ProPresenter song, but it’s playing the wrong groups. To match Planning Center it should play:"),
+    el("p", { style: "margin-top:4px", text: s.suggested_groups.join("  →  ") }),
+    el("p", { class: "muted small", style: "margin-top:6px", text: "ProPresenter picks groups by name, so either edit this song’s arrangement to play those groups, or rename the groups so their names match Planning Center’s." })));
 }
 
 function recheck(run) {
@@ -325,7 +355,9 @@ function songView(s, run) {
       pill),
     el("div", { class: "body" },
       s.status !== "ok" ? songBar(s, run) : null,
+      strongFresh(s) ? freshStartView(s) : null,
       s.issues.map((i) => issueView(i, s)),
+      s.status === "fail" && !strongFresh(s) ? freshStartView(s) : null,
       notes.length ? el("ul", { class: "notes" }, notes.map(([c, t]) => el("li", { class: c, text: t }))) : null,
       s.status === "ok" && !notes.length ? el("p", { class: "muted small", text: "Every word and the order match the Planning Center arrangement." }) : null));
   return d;
@@ -357,7 +389,7 @@ function renderRun(r, past) {
   root.append(el("div", { class: "banner " + (ok ? "ok" : "bad"), role: "status" },
     el("span", { class: "icon", text: ok ? "✓" : "✕" }),
     el("div", {}, el("strong", { text: ok ? "All " + plural(r.checked, "song") + " match Planning Center" : r.failed + " of " + plural(r.checked, "song") + " need attention" }),
-      ok ? "Lyrics and sequence in ProPresenter are the same as Planning Center." : "Planning Center is treated as correct. To fix a song: Show in ProPresenter, paste the correct text over the slide, then re-check.")));
+      ok ? "Lyrics and sequence in ProPresenter are the same as Planning Center." : "Planning Center is treated as correct. Open a song to see exactly what differs and the quickest way to fix it.")));
   r.songs.forEach((s) => root.append(songView(s, r)));
   if (r.unmatched.length) {
     root.append(el("p", { class: "muted small", text: "In ProPresenter but not matched to a song in the plan (not checked): " + r.unmatched.join(", ") }));
@@ -556,12 +588,12 @@ async function renderSetup() {
     } }), svcMsg));
 
   root.append(stepCard(4, "Get the plan into ProPresenter", by.plan,
-    el("p", { text: "Use ProPresenter’s own Planning Center connection. This tool then checks what ProPresenter pulled in." }),
+    el("p", { text: "Use ProPresenter’s own Planning Center connection. It links each song in the plan to a song in ProPresenter. This tool then checks that those songs match Planning Center’s lyrics and order." }),
     el("ol", { class: "how" },
-      el("li", { text: "In ProPresenter choose ProPresenter → Settings → Services. Under Planning Center Online click Log In, sign in, and click Allow." }),
-      el("li", { text: "In the playlist list click the + button and choose Planning Center Service." }),
-      el("li", { text: "Pick your service and the plan you want (press Refresh if it’s missing), then click Select." }),
-      el("li", { text: "For each song choose Import and Link, or Link to use a song that’s already in your library." })),
+      el("li", { text: "In ProPresenter open Settings and find the Planning Center login (under Services, or Integrations in newer versions; if you don’t see it, turn on “Show House of Worship Integrations” in Settings → General). Click Log In, sign in, and click Allow." }),
+      el("li", { text: "Click the + button next to the library and choose Planning Center Service." }),
+      el("li", { text: "Pick your service and the plan you want (press Refresh if it’s missing), then click Select. It appears as a playlist named after the date." }),
+      el("li", { text: "Songs with the same name as one in your library link automatically. For any that don’t, click Link and choose the song from your library." })),
     el("p", { class: "muted small", text: "Menu names can differ slightly between ProPresenter versions." }),
     el("button", { text: "Check again", onclick: renderSetup })));
 
