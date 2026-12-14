@@ -38,7 +38,7 @@
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
-    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   }
   .wrap { max-width: 880px; margin: 0 auto; padding: 28px 20px 64px; }
   header.top { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; }
@@ -123,6 +123,17 @@
   .songbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 0 2px; }
   .found { margin-top: 8px; padding: 8px 12px; border-radius: 8px; background: var(--bg); border-left: 3px solid var(--accent); }
   .found p { margin: 0; }
+  .banner strong { font-size: 19px; }
+  .todo { margin: 14px 0 4px; padding: 14px 16px; border-radius: 10px; border: 2px solid var(--accent); background: var(--surface); }
+  .todo h3 { margin: 0 0 4px; font-size: 17px; }
+  .todo p { margin: 6px 0 0; }
+  .todo .order { font-size: 17px; font-weight: 600; margin: 8px 0 0; }
+  .section-label { margin: 18px 0 2px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .goodlist { margin: 6px 0 0; padding: 0; list-style: none; }
+  .goodlist li { padding: 6px 0; border-top: 1px solid var(--line); }
+  .goodlist li:first-child { border-top: 0; }
+  button.big { padding: 10px 20px; font-size: 16px; }
+  button.sm { padding: 6px 13px; font-size: 14px; }
   .step-head { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
   .step-head h2 { margin: 0; flex: 1; }
   .num { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center;
@@ -160,22 +171,19 @@
 <div class="wrap">
   <header class="top">
     <div>
-      <h1>Lyrics check</h1>
+      <h1>Lyrics Check</h1>
       <div id="sub" class="muted small">Loading…</div>
     </div>
     <div class="actions">
-      <label>Plan date (optional)
-        <input type="date" id="date">
-      </label>
-      <button id="run" class="primary">Run check now</button>
       <button id="cancel" hidden>Cancel</button>
+      <button id="run" class="primary big">Check again</button>
     </div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Sections">
-    <button role="tab" id="tab-setup" aria-selected="false" aria-controls="view-setup">Setup</button>
-    <button role="tab" id="tab-results" aria-selected="true" aria-controls="view-results">Results</button>
-    <button role="tab" id="tab-history" aria-selected="false" aria-controls="view-history">History</button>
+    <button role="tab" id="tab-setup" aria-selected="false" aria-controls="view-setup" hidden>Setup</button>
+    <button role="tab" id="tab-results" aria-selected="true" aria-controls="view-results">This week</button>
+    <button role="tab" id="tab-history" aria-selected="false" aria-controls="view-history">Past checks</button>
     <button role="tab" id="tab-settings" aria-selected="false" aria-controls="view-settings">Settings</button>
   </nav>
 
@@ -237,11 +245,13 @@ async function copyText(text, btn) {
 
 // ---- tabs ------------------------------------------------------------------
 const TABS = ["setup", "results", "history", "settings"];
+let setupComplete = true;
 function showTab(name) {
   for (const t of TABS) {
     $("tab-" + t).setAttribute("aria-selected", String(t === name));
     $("view-" + t).hidden = t !== name;
   }
+  $("tab-setup").hidden = setupComplete && name !== "setup";
   if (name === "setup") renderSetup();
   if (name === "history") renderHistory();
   if (name === "settings") renderSettings();
@@ -250,6 +260,9 @@ for (const t of TABS) $("tab-" + t).addEventListener("click", () => showTab(t));
 
 // ---- results ---------------------------------------------------------------
 let viewing = "latest";
+const wordCount = (t) => (t ? t.split(" ").length : 0);
+const clip = (t, n) => { const w = (t || "").split(" "); return w.length > n ? w.slice(0, n).join(" ") + " …" : (t || ""); };
+const quote = (t) => "“" + t + "”";
 
 function context(before, mid, after, cls, emptyLabel) {
   const p = el("p");
@@ -264,74 +277,9 @@ function sectionText(s, i) {
   return s.pco_sections.slice(i.first, i.last + 1).map((x) => x.lines.join("\n")).join("\n\n");
 }
 
-function issueView(i, s) {
-  const kinds = { changed: "Different words", missing: "Missing in ProPresenter", extra: "Extra in ProPresenter" };
-  const where = i.section || "Start of the song";
-  const left = i.kind === "extra"
-    ? context(i.before, "", i.after, "pco", "nothing here")
-    : context(i.before, i.pco, i.after, "pco", "");
-  const right = i.kind === "missing"
-    ? context(i.before, "", i.after, "pp", "nothing here")
-    : context(i.before, i.pp, i.after, "pp", "");
-  return el("div", { class: "issue" },
-    el("div", { class: "issue-head" },
-      el("span", { class: "kind" + (i.kind === "extra" ? " extra" : ""), text: kinds[i.kind] }),
-      el("span", { class: "muted small", text: where })),
-    el("div", { class: "cmp" },
-      el("div", { class: "side" }, el("div", { class: "label", text: "Planning Center says" }), left),
-      el("div", { class: "side" }, el("div", { class: "label", text: "ProPresenter has" }), right)),
-    elsewhereView(i),
-    fixView(i, s));
-}
-
-function elsewhereView(i) {
-  if (!i.elsewhere || !i.elsewhere.length) return null;
-  return el("div", { class: "found" }, i.elsewhere.map((e) => el("p", {},
-    el("strong", { text: "Found it: " }),
-    "Planning Center’s “" + e.section + "” is ProPresenter’s “" + e.group + "”.")));
-}
-
-const strongFresh = (s) => !!s.start_fresh && !s.suggested_groups;
-
-function freshStartView(s) {
-  const strong = strongFresh(s);
-  return el("details", { class: "correct", open: strong, style: strong ? "margin-top:12px" : "" },
-    el("summary", { text: strong ? "Quickest fix: start over from SongSelect (CCLI)" : "Still not right? Start over from SongSelect (CCLI)" }),
-    el("div", { class: "found", style: "margin-top:6px" },
-      strong ? el("p", {}, el("strong", { text: "There’s a lot to fix here. " }),
-        "It’s usually faster to replace the whole song than to correct it line by line.") : null,
-      el("p", { text: "Planning Center’s lyrics most likely came from SongSelect too, so a fresh copy from there should match." }),
-      el("ol", { class: "how" },
-        el("li", { text: "In ProPresenter, right-click this song in your library and choose Delete. (This removes it everywhere in ProPresenter, so make sure no other playlist still needs the old copy.)" }),
-        el("li", { text: "Open the plan’s playlist. The song’s item is now unlinked. Click it, choose Search SongSelect, pick the song, and choose Import and Link. This needs your SongSelect login in ProPresenter’s settings." }),
-        el("li", { text: "Come back here and press “I fixed it, re-check”." }))));
-}
-
-function fixView(i, s) {
-  const text = sectionText(s, i);
-  if (!text) return null;
-  const names = [...new Set(s.pco_sections.slice(i.first, i.last + 1).map((x) => x.name))].join(" + ");
-  const btn = el("button", { class: "sm", text: "Copy correct text for " + names, onclick: () => copyText(text, btn) });
-  return el("div", {},
-    el("div", { class: "fixbar" }, btn),
-    el("details", { class: "correct" }, el("summary", { text: "Show the correct text" }), el("pre", { text })));
-}
-
-function songBar(s, run) {
-  const msg = el("span", { class: "msg", "aria-live": "polite" });
-  const bar = el("div", { class: "songbar" });
-  if (s.pp_uuid) {
-    bar.append(el("button", { class: "sm", text: "Show in ProPresenter", onclick: async () => {
-      try { await api("/api/focus", { uuid: s.pp_uuid }); msg.className = "msg ok"; msg.textContent = "Opened in ProPresenter"; }
-      catch (e) { msg.className = "msg bad"; msg.textContent = e.message; }
-    } }));
-  }
-  bar.append(el("button", { class: "sm primary", text: "I fixed it, re-check", onclick: () => recheck(run) }), msg);
-  if (!s.suggested_groups) return bar;
-  return el("div", {}, bar, el("div", { class: "found" },
-    el("p", {}, el("strong", { text: "Easiest fix: " }), "all of Planning Center’s words are already in this ProPresenter song, but it’s playing the wrong groups. To match Planning Center it should play:"),
-    el("p", { style: "margin-top:4px", text: s.suggested_groups.join("  →  ") }),
-    el("p", { class: "muted small", style: "margin-top:6px", text: "ProPresenter picks groups by name, so either edit this song’s arrangement to play those groups, or rename the groups so their names match Planning Center’s." })));
+async function markOk(s, i, run, ignore) {
+  await api("/api/ignore", { title: s.title, kind: i.kind, pco: i.pco, pp: i.pp, ignore });
+  recheck(run);
 }
 
 function recheck(run) {
@@ -342,25 +290,133 @@ function recheck(run) {
   poll();
 }
 
-function songView(s, run) {
+// One difference: what's wrong, both versions, and the two things you can do about it.
+function issueView(i, s, run) {
+  const long = wordCount(i.pco) > 8 || wordCount(i.pp) > 8;
+  const headline = i.kind === "missing" ? i.section + " is missing from ProPresenter"
+    : i.kind === "extra" ? "ProPresenter has extra words in " + i.section
+    : "Wording is different in " + i.section;
+  const left = i.kind === "extra"
+    ? context(i.before, "", i.after, "pco", "nothing here")
+    : context(i.before, i.pco, i.after, "pco", "");
+  const right = i.kind === "missing"
+    ? context(i.before, "", i.after, "pp", "nothing here")
+    : context(i.before, i.pp, i.after, "pp", "");
+  const cmp = el("div", { class: "cmp" },
+    el("div", { class: "side" }, el("div", { class: "label", text: "Planning Center says" }), left),
+    el("div", { class: "side" }, el("div", { class: "label", text: "ProPresenter has" }), right));
+  const text = sectionText(s, i);
+  const copyBtn = text ? el("button", { class: "sm", text: "Copy correct text" }) : null;
+  if (copyBtn) copyBtn.addEventListener("click", () => copyText(text, copyBtn));
+  return el("div", { class: "issue" },
+    el("div", { class: "issue-head" }, el("strong", { text: headline })),
+    long ? el("details", { class: "correct", open: false }, el("summary", { text: "See both versions" }), cmp) : cmp,
+    i.elsewhere && i.elsewhere.length ? el("div", { class: "found" }, i.elsewhere.map((e) => el("p", {},
+      "The words Planning Center calls " + quote(e.section) + " are in ProPresenter’s " + quote(e.group) + "."))) : null,
+    el("div", { class: "fixbar" }, copyBtn,
+      el("button", { class: "sm", text: "This is fine",
+        title: "ProPresenter is right, or it doesn’t matter. Stop flagging this.",
+        onclick: () => markOk(s, i, run, true) })));
+}
+
+const strongFresh = (s) => !!s.start_fresh && !s.suggested_groups;
+
+function freshSteps() {
+  return el("ol", { class: "how" },
+    el("li", { text: "In ProPresenter, right-click this song in your library and choose Delete. (That removes it everywhere in ProPresenter, so make sure no other playlist still needs the old copy.)" }),
+    el("li", { text: "Open the plan’s playlist. The song’s item is now unlinked. Click it, choose Search SongSelect, pick the song, and choose Import and Link. This needs your SongSelect login in ProPresenter’s settings." }),
+    el("li", { text: "Come back here and press “I fixed it, check again”." }));
+}
+
+// The single best thing to do for this song, in plain words.
+function whatToDo(s) {
+  if (s.status === "notfound") {
+    return el("div", { class: "todo" }, el("h3", { text: "This song isn’t in ProPresenter’s playlist" }),
+      el("p", { text: "Bring this week’s plan into ProPresenter again, or link this song in the playlist. Then press “Check again”." }));
+  }
+  if (s.suggested_groups) {
+    const renames = [];
+    for (const i of s.issues) for (const e of i.elsewhere || []) {
+      if (!renames.some((r) => r.group === e.group)) renames.push(e);
+    }
+    return el("div", { class: "todo" },
+      el("h3", { text: "ProPresenter is playing the wrong verses" }),
+      el("p", { text: "The right words are already in this song. Change the song’s arrangement so it plays these, in this order:" }),
+      el("p", { class: "order", text: s.suggested_groups.join("  →  ") }),
+      renames.length ? el("details", { class: "correct", style: "margin-top:10px" },
+        el("summary", { text: "Make it stay fixed for future weeks" }),
+        el("p", { text: "ProPresenter chooses verses by their names. To keep this from coming back, rename these so they match Planning Center:" }),
+        el("ul", {}, renames.map((e) => el("li", { text: "Rename " + quote(e.group) + " to " + quote(e.section) + "." })))) : null);
+  }
+  if (strongFresh(s)) {
+    return el("div", { class: "todo" },
+      el("h3", { text: (s.similarity || 0) < 0.8 ? "This song is quite different from Planning Center" : "This song has " + s.issues.length + " differences" }),
+      el("p", {}, el("strong", { text: "Quickest fix: " }), "delete it in ProPresenter and import it again from SongSelect (CCLI), instead of correcting it line by line. Planning Center’s lyrics most likely came from there too."),
+      freshSteps());
+  }
   const n = s.issues.length;
-  const pill = s.status === "ok" ? el("span", { class: "pill ok", text: "✓ Matches" })
-    : s.status === "notfound" ? el("span", { class: "pill bad", text: "✕ Not found in ProPresenter" })
-    : el("span", { class: "pill bad", text: "✕ " + plural(n, "difference") });
-  const notes = [...s.warnings.map((t) => ["warn", "Warning: " + t]), ...s.notes.map((t) => ["", t])];
-  const d = el("details", { class: "song", open: s.status !== "ok" },
-    el("summary", {},
-      el("div", {}, el("div", { class: "name", text: s.title }),
-        el("div", { class: "arr", text: "Planning Center arrangement: " + (s.pco_arrangement || "none") })),
-      pill),
-    el("div", { class: "body" },
-      s.status !== "ok" ? songBar(s, run) : null,
-      strongFresh(s) ? freshStartView(s) : null,
-      s.issues.map((i) => issueView(i, s)),
-      s.status === "fail" && !strongFresh(s) ? freshStartView(s) : null,
-      notes.length ? el("ul", { class: "notes" }, notes.map(([c, t]) => el("li", { class: c, text: t }))) : null,
-      s.status === "ok" && !notes.length ? el("p", { class: "muted small", text: "Every word and the order match the Planning Center arrangement." }) : null));
-  return d;
+  return el("div", { class: "todo" },
+    el("h3", { text: n === 1 ? "1 thing to fix" : n + " things to fix" }),
+    el("p", { text: (n === 1 ? "Change it" : "Change them") + " in ProPresenter so " + (n === 1 ? "it matches" : "they match") + " Planning Center, or press “This is fine” if ProPresenter is the one that’s right." }));
+}
+
+function ignoredView(s, run) {
+  if (!s.ignored || !s.ignored.length) return null;
+  return el("details", { class: "correct", style: "margin-top:10px" },
+    el("summary", { text: plural(s.ignored.length, "difference") + " marked as fine" }),
+    s.ignored.map((i) => el("div", { class: "status-line", style: "justify-content:space-between" },
+      el("span", { class: "muted", text: i.section + ": " + quote(clip(i.pco, 6) || "nothing") + " vs " + quote(clip(i.pp, 6) || "nothing") }),
+      el("button", { class: "sm", text: "Undo", onclick: () => markOk(s, i, run, false) }))));
+}
+
+// When the box above already says what to do for the whole song, the line-by-line
+// list is only for the curious, so it starts closed.
+function differences(s, run) {
+  if (!s.issues.length) return null;
+  const rows = [
+    el("p", { class: "muted small", style: "margin:0 0 4px", text: "Planning Center is treated as the right version." }),
+    ...s.issues.map((i) => issueView(i, s, run)),
+  ];
+  if (s.suggested_groups || strongFresh(s)) {
+    return el("details", { class: "correct", style: "margin-top:12px" },
+      el("summary", { text: "See what’s different (" + s.issues.length + ")" }), rows);
+  }
+  return el("div", {}, el("div", { class: "section-label", text: "What’s different" }), rows);
+}
+
+function problemSong(s, run) {
+  const msg = el("span", { class: "msg", "aria-live": "polite" });
+  const bar = el("div", { class: "songbar" });
+  if (s.pp_uuid) {
+    bar.append(el("button", { class: "sm", text: "Show in ProPresenter", onclick: async () => {
+      try { await api("/api/focus", { uuid: s.pp_uuid }); msg.className = "msg ok"; msg.textContent = "Opened in ProPresenter"; }
+      catch (e) { msg.className = "msg bad"; msg.textContent = e.message; }
+    } }));
+  }
+  bar.append(el("button", { class: "sm primary", text: "I fixed it, check again", onclick: () => recheck(run) }), msg);
+  const notes = [...s.warnings.map((t) => "Warning: " + t), ...s.notes];
+  return el("div", { class: "panel" },
+    el("div", { style: "display:flex;gap:12px;align-items:center;justify-content:space-between" },
+      el("h2", { style: "margin:0", text: s.title }),
+      el("span", { class: "pill bad", text: s.status === "notfound" ? "Not found" : "Needs fixing" })),
+    whatToDo(s), bar,
+    differences(s, run),
+    s.status === "fail" && !strongFresh(s) && s.issues.length >= 2 ? el("details", { class: "correct", style: "margin-top:10px" },
+      el("summary", { text: "Still not right? Start over from SongSelect (CCLI)" }),
+      el("div", { class: "found", style: "margin-top:6px" },
+        el("p", { text: "Planning Center’s lyrics most likely came from SongSelect too, so a fresh copy from there should match." }), freshSteps())) : null,
+    ignoredView(s, run),
+    notes.length ? el("details", { class: "correct", style: "margin-top:10px" }, el("summary", { text: "Technical notes" }),
+      el("ul", { class: "notes" }, notes.map((t) => el("li", { text: t })))) : null);
+}
+
+function goodSongs(songs, run) {
+  const n = songs.length;
+  return el("details", { class: "panel", open: false },
+    el("summary", { style: "cursor:pointer;font-weight:600", text: "✓ " + (n === 1 ? "1 song is" : n + " songs are") + " good to go" }),
+    el("ul", { class: "goodlist" }, songs.map((s) => el("li", {},
+      el("div", { text: s.title }),
+      ignoredView(s, run)))));
 }
 
 function renderRun(r, past) {
@@ -368,33 +424,40 @@ function renderRun(r, past) {
   root.replaceChildren();
   if (past) {
     root.append(el("div", { class: "banner past" },
-      el("span", { text: "Viewing an older check from " + when(r.ran_at) + "." }),
-      el("button", { text: "Back to latest", onclick: () => { viewing = "latest"; loadLatest(); } })));
+      el("span", { text: "You’re looking at an older check from " + when(r.ran_at) + "." }),
+      el("button", { text: "Back to this week", onclick: () => { viewing = "latest"; loadLatest(); } })));
   }
   if (r.status === "none") {
-    $("sub").textContent = "No checks yet";
+    $("sub").textContent = "";
     root.append(el("div", { class: "banner none" }, el("span", { class: "icon", text: "•" }),
-      el("div", {}, el("strong", { text: "Nothing has been checked yet" }),
-        "Press “Run check now”. The check also runs by itself each time this computer starts, if the login job is installed (see Settings).")));
+      el("div", {}, el("strong", { text: "Nothing has been checked yet" }), "Press “Check again” to compare this week’s songs with Planning Center.")));
     return;
   }
   $("sub").textContent = (r.plan ? r.plan + " · " : "") + "checked " + when(r.ran_at);
   if (r.status === "error") {
     root.append(el("div", { class: "banner error", role: "alert" }, el("span", { class: "icon", text: "!" }),
-      el("div", {}, el("strong", { text: "The check couldn't run" }), r.error),
-      el("button", { text: "Open Setup", onclick: () => showTab("setup") })));
+      el("div", {}, el("strong", { text: "The check couldn’t run" }), r.error),
+      el("button", { text: "Fix it", onclick: () => showTab("setup") })));
     return;
   }
   const ok = r.status === "ok";
+  const marked = r.songs.reduce((n, s) => n + (s.ignored ? s.ignored.length : 0), 0);
   root.append(el("div", { class: "banner " + (ok ? "ok" : "bad"), role: "status" },
     el("span", { class: "icon", text: ok ? "✓" : "✕" }),
-    el("div", {}, el("strong", { text: ok ? "All " + plural(r.checked, "song") + " match Planning Center" : r.failed + " of " + plural(r.checked, "song") + " need attention" }),
-      ok ? "Lyrics and sequence in ProPresenter are the same as Planning Center." : "Planning Center is treated as correct. Open a song to see exactly what differs and the quickest way to fix it.")));
-  r.songs.forEach((s) => root.append(songView(s, r)));
+    el("div", {},
+      el("strong", { text: ok ? "You’re ready" : r.failed + " of " + plural(r.checked, "song") + " need fixing" }),
+      ok ? "All " + plural(r.checked, "song") + " match Planning Center." + (marked ? " (" + plural(marked, "difference") + " marked as fine.)" : "")
+         : "Fix these, then press “Check again”.")));
+  const problems = r.songs.filter((s) => s.status !== "ok");
+  const good = r.songs.filter((s) => s.status === "ok");
+  problems.forEach((s) => root.append(problemSong(s, r)));
+  if (good.length) root.append(goodSongs(good, r));
   if (r.unmatched.length) {
-    root.append(el("p", { class: "muted small", text: "In ProPresenter but not matched to a song in the plan (not checked): " + r.unmatched.join(", ") }));
+    root.append(el("details", { class: "correct" },
+      el("summary", { text: "Items that weren’t checked (" + r.unmatched.length + ")" }),
+      el("p", { class: "muted small", text: "These are in the ProPresenter playlist but aren’t songs from the Planning Center plan, so there’s nothing to compare them with: " + r.unmatched.join(", ") + "." })));
   }
-  root.append(el("p", { class: "legend", text: "Words are shown lowercase and without punctuation, which is how they were compared. Capitalisation, punctuation, line breaks and apostrophe spellings (myst’ry / mystery) are ignored." }));
+  root.append(el("p", { class: "legend", text: "Capital letters, punctuation and line breaks are ignored. Only the words and their order count." }));
 }
 
 async function loadLatest() {
@@ -425,7 +488,7 @@ async function poll() {
     $("cancel").hidden = !s.running;
     if (s.running) {
       box.hidden = false;
-      box.replaceChildren(el("strong", { text: "Checking…" }), el("pre", { text: s.log.join("\n") || "Starting" }));
+      box.replaceChildren(el("strong", { text: "Checking your songs…" }), el("span", { class: "muted", text: "  This takes a few seconds." }));
       await new Promise((r) => setTimeout(r, 1200));
       continue;
     }
@@ -437,9 +500,9 @@ async function poll() {
 }
 
 $("run").addEventListener("click", async () => {
-  const date = $("date").value || undefined;
   $("run").disabled = true;
-  try { await api("/api/run", { date }); } catch (e) { /* already running is fine */ }
+  try { await api("/api/run", {}); } catch (e) { /* already running is fine */ }
+  viewing = "latest";
   showTab("results");
   poll();
 });
@@ -454,8 +517,8 @@ async function renderHistory() {
   if (!runs.length) { root.append(el("p", { class: "muted", text: "No past checks yet." })); return; }
   runs.forEach((r) => {
     const label = r.status === "error" ? el("span", { class: "pill warn", text: "Couldn't run" })
-      : r.status === "ok" ? el("span", { class: "pill ok", text: "✓ All " + r.checked + " match" })
-      : el("span", { class: "pill bad", text: "✕ " + r.failed + " of " + r.checked + " need attention" });
+      : r.status === "ok" ? el("span", { class: "pill ok", text: "✓ Ready" })
+      : el("span", { class: "pill bad", text: "✕ " + r.failed + " of " + r.checked + " need fixing" });
     root.append(el("button", { class: "row", onclick: () => { viewing = r.id; showTab("results"); loadLatest(); } },
       el("span", {}, el("strong", { text: r.plan || "No plan" }), el("span", { class: "muted small", text: "  ·  " + when(r.ran_at) })),
       label));
@@ -533,8 +596,9 @@ async function startCheck(date) {
 
 // ---- setup -----------------------------------------------------------------
 function markSetup(s) {
-  const incomplete = !s.steps.slice(0, 4).every((x) => x.done);
-  $("tab-setup").textContent = incomplete ? "Setup ●" : "Setup";
+  setupComplete = s.steps.slice(0, 4).every((x) => x.done);
+  $("tab-setup").textContent = setupComplete ? "Setup" : "Setup ●";
+  $("tab-setup").hidden = setupComplete && $("view-setup").hidden;
 }
 
 const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener noreferrer", text });
@@ -600,7 +664,7 @@ async function renderSetup() {
   root.append(stepCard(5, "Run the first check", by.check,
     el("p", { text: "This compares every song in the plan with Planning Center." }),
     el("div", { class: "fixbar" },
-      el("button", { class: "primary", text: "Run the check", onclick: () => startCheck() }),
+      el("button", { class: "primary", text: "Check the songs now", onclick: () => startCheck() }),
       by.check.done ? el("button", { text: "See results", onclick: () => showTab("results") }) : null)));
 
   const jobMsg = el("span", { class: "msg", "aria-live": "polite" });
@@ -669,6 +733,15 @@ async function renderSettings() {
       ? el("button", { class: "danger", text: "Turn off", onclick: () => changeAgent("remove", agentMsg, renderSettings) })
       : el("button", { class: "primary", text: "Turn on", onclick: () => changeAgent("install", agentMsg, renderSettings) }),
     agentMsg));
+
+  const date = el("input", { type: "date", id: "adv-date" });
+  root.append(el("div", { class: "panel" },
+    el("h2", { text: "For whoever sets this up" }),
+    el("div", { class: "fixbar" },
+      el("button", { text: "Open the setup guide", onclick: () => showTab("setup") })),
+    el("div", { style: "margin-top:14px" },
+      field("adv-date", "Check a different week", date, "Pick the date of a plan. Normally this isn’t needed: it checks this week’s plan by itself.")),
+    el("button", { text: "Check that week", onclick: () => { if (date.value) startCheck(date.value); } })));
 }
 
 // ---- start -----------------------------------------------------------------

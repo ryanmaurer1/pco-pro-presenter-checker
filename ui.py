@@ -471,6 +471,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/propresenter":
             body, code = propresenter_action(str(data.get("action", "")))
             return self.send_json(body, code)
+        if path == "/api/ignore":
+            title, kind = data.get("title"), data.get("kind")
+            pco, pp = data.get("pco", ""), data.get("pp", "")
+            if (not isinstance(title, str) or kind not in ("changed", "missing", "extra")
+                    or not isinstance(pco, str) or not isinstance(pp, str) or max(len(title), len(pco), len(pp)) > 5000):
+                return self.send_json({"error": "that doesn't look like a difference"}, 400)
+            check.set_ignored(check.issue_key(title, {"kind": kind, "pco": pco, "pp": pp}), bool(data.get("ignore", True)))
+            return self.send_json({"ok": True})
         if path == "/api/focus":
             err = focus_in_propresenter(str(data.get("uuid", "")))
             return self.send_json({"error": err}, 502) if err else self.send_json({"ok": True})

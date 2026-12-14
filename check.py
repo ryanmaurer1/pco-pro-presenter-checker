@@ -28,6 +28,7 @@ if os.path.exists(CONFIG_PATH):
     CONFIG.update(json.load(open(CONFIG_PATH)))
 REPORT_DIR = os.path.join(HERE, "reports")
 RUNS_DIR = os.path.join(HERE, "runs")
+IGNORE_PATH = os.path.join(HERE, "ignored.json")
 KEEP_RUNS = 60
 
 HEADER = re.compile(
@@ -479,6 +480,29 @@ def suggest_groups(pco_secs, library):
     return names
 
 
+def issue_key(title, issue):
+    """Names one specific difference in one song. If the words on either side
+    change later it is a different difference, so it is flagged again."""
+    return "|".join([title.casefold().strip(), issue["kind"], issue["pco"], issue["pp"]])
+
+
+def load_ignored():
+    try:
+        with open(IGNORE_PATH) as f:
+            return set(json.load(f))
+    except (OSError, ValueError):
+        return set()
+
+
+def set_ignored(key, ignore):
+    keys = load_ignored()
+    (keys.add if ignore else keys.discard)(key)
+    tmp = IGNORE_PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(sorted(keys), f, indent=1)
+    os.replace(tmp, IGNORE_PATH)
+
+
 def similarity(pco_secs, pp_secs):
     """0 to 1: how alike the words ProPresenter plays are to Planning Center's."""
     a, _ = flatten(pco_secs)
@@ -553,6 +577,9 @@ def run(target):
         pco_secs, warns, pco_notes = expected_sections(song["arrangement"])
         pp_secs, pnotes, library = pp.sections(item)
         issues, notes = compare(pco_secs, pp_secs)
+        marked_ok = load_ignored()
+        entry["ignored"] = [i for i in issues if issue_key(song["title"], i) in marked_ok]
+        issues = [i for i in issues if issue_key(song["title"], i) not in marked_ok]
         locate_elsewhere(issues, pco_secs, library)
         entry["similarity"] = similarity(pco_secs, pp_secs)
         entry["start_fresh"] = needs_fresh_start(entry["similarity"], len(issues))

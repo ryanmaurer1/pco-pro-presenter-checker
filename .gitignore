@@ -1,6 +1,7 @@
 config.json
 reports/
 runs/
+ignored.json
 __pycache__/
 *.log
 .DS_Store

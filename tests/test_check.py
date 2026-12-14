@@ -169,6 +169,39 @@ class FindingTheRightGroup(unittest.TestCase):
         self.assertIsNone(check.suggest_groups(pco, self.LIBRARY))
 
 
+class MarkingDifferencesOk(unittest.TestCase):
+    ISSUE = {"kind": "changed", "pco": "lamb", "pp": "ass"}
+
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        self.old = check.IGNORE_PATH
+        check.IGNORE_PATH = os.path.join(self.dir, "ignored.json")
+
+    def tearDown(self):
+        check.IGNORE_PATH = self.old
+
+    def test_marking_and_undoing(self):
+        key = check.issue_key("What Child Is This", self.ISSUE)
+        self.assertEqual(check.load_ignored(), set())
+        check.set_ignored(key, True)
+        self.assertIn(key, check.load_ignored())
+        check.set_ignored(key, False)
+        self.assertEqual(check.load_ignored(), set())
+
+    def test_the_key_ignores_case_in_the_title_but_not_in_the_words(self):
+        self.assertEqual(check.issue_key("WHAT child is this", self.ISSUE), check.issue_key("what child is this", self.ISSUE))
+        changed = dict(self.ISSUE, pp="donkey")
+        self.assertNotEqual(check.issue_key("x", self.ISSUE), check.issue_key("x", changed))
+
+    def test_a_different_song_is_a_different_difference(self):
+        self.assertNotEqual(check.issue_key("Song A", self.ISSUE), check.issue_key("Song B", self.ISSUE))
+
+    def test_a_missing_or_damaged_file_means_nothing_is_ignored(self):
+        open(check.IGNORE_PATH, "w").write("{not json")
+        self.assertEqual(check.load_ignored(), set())
+
+
 class StartingFresh(unittest.TestCase):
     def test_a_few_small_differences_are_fixed_in_place(self):
         self.assertFalse(check.needs_fresh_start(0.99, 1))

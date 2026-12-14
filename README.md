@@ -54,7 +54,7 @@ Pick the service your plans live under (for example "Sunday Worship").
 4. Songs with the same name as one in your library link automatically. For any that don't, click **Link** and choose the song.
 
 ### 5. Run the first check
-Press **Run the check**. You'll see the results in a few seconds.
+Press **Check the songs now**. You'll see the results in a few seconds.
 
 ### 6. Run it automatically
 Turn on **Run it automatically**. From then on, the check runs by itself every time you start this Mac and sign in. If everything matches you just get a notification. If something is different, the results page opens.
@@ -65,33 +65,32 @@ Turn on **Run it automatically**. From then on, the check runs by itself every t
 
 1. Turn on the computer and sign in. (Make sure the week's plan has been brought into ProPresenter as in step 4, and ProPresenter is open.)
 2. You'll get a notification, or the results page will open by itself.
-3. Fix anything it flags, press **I fixed it, re-check**, and you're done.
+3. Fix anything it flags, press **I fixed it, check again**, and you're done.
 
 ---
 
 ## Reading the results
 
-Each song is either a green **Matches** or shows what's different. Planning Center is treated as the correct version. The two columns show what Planning Center says and what ProPresenter has, with the differing words highlighted.
+The big banner at the top tells you where you stand: a green **You're ready**, or a red **"N songs need fixing"**. Songs that are fine are tucked into one **good to go** line.
 
-| You see | It means |
+Every song that needs fixing has a blue box with **the one best thing to do**:
+
+| The blue box says | What to do |
 |---|---|
-| **Different words** | The words aren't the same. |
-| **Missing in ProPresenter** | Planning Center plays a section that ProPresenter doesn't. |
-| **Extra in ProPresenter** | ProPresenter plays something Planning Center doesn't. |
-| **Found it: Planning Center's "Verse 3" is ProPresenter's "Verse 5"** | The right words are in the song, but ProPresenter is playing the wrong group. ProPresenter picks groups by name. |
-| **Easiest fix** | The exact order of groups ProPresenter should play to match Planning Center. |
-| **Start over from SongSelect (CCLI)** | The song is far off. See below. |
+| **ProPresenter is playing the wrong verses** | The right words are already in the song. Change the song's order in ProPresenter to the one shown (for example *Verse 1 → Chorus → Verse 2 → Chorus → Verse 5…*). |
+| **This song is quite different from Planning Center** | Delete the song in ProPresenter and import it again from SongSelect (CCLI). Planning Center's lyrics most likely came from there too. Deleting removes the song everywhere in ProPresenter, so make sure no other playlist still needs the old copy. |
+| **N things to fix** | Correct the listed differences in ProPresenter. |
 
-Capital letters, punctuation, line breaks and apostrophe spellings (like *myst'ry* and *mystery*) are ignored. Only the words and their order count.
+Under the box, **See what's different** shows the exact words side by side: what Planning Center says and what ProPresenter has, with the differences highlighted. Capital letters, punctuation, line breaks and apostrophe spellings (like *myst'ry* and *mystery*) are ignored. Only the words and their order count.
 
-### Fixing a song
-- **Small wording differences:** use **Show in ProPresenter** to jump to the song, then **Copy correct text** to paste the right words in.
-- **Wrong verse playing:** follow the **Easiest fix** order, either by editing the song's arrangement in ProPresenter or by renaming its groups so the names match Planning Center's.
-- **Way off, or lots to fix:** it's usually quicker to **delete the song from ProPresenter and import it again from SongSelect (CCLI)**. Planning Center's lyrics most likely came from there too. Deleting removes the song everywhere in ProPresenter, so make sure no other playlist still needs the old copy.
+The buttons:
 
-After fixing, press **I fixed it, re-check** to confirm.
+- **Show in ProPresenter** jumps ProPresenter to that song.
+- **Copy correct text** copies Planning Center's wording so you can paste it in.
+- **This is fine** means ProPresenter is the one that's right (or it doesn't matter), so stop flagging it. You can undo it under *marked as fine*. If the words ever change, it's flagged again.
+- **I fixed it, check again** re-checks so you can see the song turn green.
 
----
+Planning Center is treated as the right version. If you decide Planning Center is the one with the mistake, press **This is fine** and ask whoever looks after Planning Center to correct the lyrics there.
 
 ## If something goes wrong
 
