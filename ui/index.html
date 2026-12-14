@@ -49,7 +49,7 @@
   .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
   .actions label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 2px; }
 
-  button, input[type=text], input[type=number], input[type=date] {
+  button, input[type=text], input[type=password], input[type=number], input[type=date] {
     font: inherit; color: inherit;
   }
   button {
@@ -61,7 +61,7 @@
   button:disabled { opacity: .55; cursor: default; }
   button.danger { color: var(--bad); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  input[type=text], input[type=number], input[type=date] {
+  input[type=text], input[type=password], input[type=number], input[type=date] {
     background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%;
   }
 
@@ -113,6 +113,14 @@
   mark.pco { background: var(--mark-pco); }
   mark.pp { background: var(--mark-pp); }
   mark.gap { background: none; border: 1px dashed var(--muted); color: var(--muted); font-weight: 400; font-style: italic; }
+  .fixbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  button.sm { padding: 4px 11px; font-size: 13px; }
+  .fixbar .msg { margin-left: 2px; }
+  details.correct { margin-top: 8px; }
+  details.correct summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+  details.correct pre { margin: 6px 0 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line);
+                        border-radius: 8px; white-space: pre-wrap; font: inherit; overflow-wrap: anywhere; }
+  .songbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 0 2px; }
   .notes { margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
   .notes li { margin: 3px 0; }
   .notes li.warn { color: var(--warn); }
@@ -199,6 +207,19 @@ const $ = (id) => document.getElementById(id);
 const when = (iso) => iso ? new Date(iso).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
 const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
 
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    const ta = el("textarea", { style: "position:fixed;opacity:0" });
+    ta.value = text; document.body.append(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+  const old = btn.textContent;
+  btn.textContent = "Copied ✓";
+  setTimeout(() => { btn.textContent = old; }, 1600);
+}
+
 // ---- tabs ------------------------------------------------------------------
 const TABS = ["results", "history", "settings"];
 function showTab(name) {
@@ -222,7 +243,12 @@ function context(before, mid, after, cls, emptyLabel) {
   return p;
 }
 
-function issueView(i) {
+function sectionText(s, i) {
+  if (!s.pco_sections) return "";
+  return s.pco_sections.slice(i.first, i.last + 1).map((x) => x.lines.join("\n")).join("\n\n");
+}
+
+function issueView(i, s) {
   const kinds = { changed: "Different words", missing: "Missing in ProPresenter", extra: "Extra in ProPresenter" };
   const where = i.section ? i.section + " · step " + i.position + " of the sequence" : "Start of the song";
   const left = i.kind === "extra"
@@ -237,10 +263,50 @@ function issueView(i) {
       el("span", { class: "muted small", text: where })),
     el("div", { class: "cmp" },
       el("div", { class: "side" }, el("div", { class: "label", text: "Planning Center says" }), left),
-      el("div", { class: "side" }, el("div", { class: "label", text: "ProPresenter has" }), right)));
+      el("div", { class: "side" }, el("div", { class: "label", text: "ProPresenter has" }), right)),
+    fixView(i, s));
 }
 
-function songView(s) {
+function fixView(i, s) {
+  const text = sectionText(s, i);
+  if (!text) return null;
+  const names = [...new Set(s.pco_sections.slice(i.first, i.last + 1).map((x) => x.name))].join(" + ");
+  const btn = el("button", { class: "sm", text: "Copy correct text for " + names, onclick: () => copyText(text, btn) });
+  return el("div", {},
+    el("div", { class: "fixbar" }, btn),
+    el("details", { class: "correct" }, el("summary", { text: "Show the correct text" }), el("pre", { text })));
+}
+
+function fullLyrics(s) {
+  return s.pco_sections.map((x) => x.name + "\n" + x.lines.join("\n")).join("\n\n");
+}
+
+function songBar(s, run) {
+  const msg = el("span", { class: "msg", "aria-live": "polite" });
+  const bar = el("div", { class: "songbar" });
+  if (s.pp_uuid) {
+    bar.append(el("button", { class: "sm", text: "Show in ProPresenter", onclick: async () => {
+      try { await api("/api/focus", { uuid: s.pp_uuid }); msg.className = "msg ok"; msg.textContent = "Opened in ProPresenter"; }
+      catch (e) { msg.className = "msg bad"; msg.textContent = e.message; }
+    } }));
+  }
+  if (s.pco_sections && s.pco_sections.length) {
+    const full = el("button", { class: "sm", text: "Copy all correct lyrics", onclick: () => copyText(fullLyrics(s), full) });
+    bar.append(full);
+  }
+  bar.append(el("button", { class: "sm primary", text: "I fixed it, re-check", onclick: () => recheck(run) }), msg);
+  return bar;
+}
+
+function recheck(run) {
+  $("run").disabled = true;
+  api("/api/run", { date: run.target_date }).catch(() => {});
+  viewing = "latest";
+  showTab("results");
+  poll();
+}
+
+function songView(s, run) {
   const n = s.issues.length;
   const pill = s.status === "ok" ? el("span", { class: "pill ok", text: "✓ Matches" })
     : s.status === "notfound" ? el("span", { class: "pill bad", text: "✕ Not found in ProPresenter" })
@@ -252,7 +318,8 @@ function songView(s) {
         el("div", { class: "arr", text: "Planning Center arrangement: " + (s.pco_arrangement || "none") })),
       pill),
     el("div", { class: "body" },
-      s.issues.map(issueView),
+      s.status !== "ok" ? songBar(s, run) : null,
+      s.issues.map((i) => issueView(i, s)),
       notes.length ? el("ul", { class: "notes" }, notes.map(([c, t]) => el("li", { class: c, text: t }))) : null,
       s.status === "ok" && !notes.length ? el("p", { class: "muted small", text: "Every word and the order match the Planning Center arrangement." }) : null));
   return d;
@@ -283,8 +350,8 @@ function renderRun(r, past) {
   root.append(el("div", { class: "banner " + (ok ? "ok" : "bad"), role: "status" },
     el("span", { class: "icon", text: ok ? "✓" : "✕" }),
     el("div", {}, el("strong", { text: ok ? "All " + plural(r.checked, "song") + " match Planning Center" : r.failed + " of " + plural(r.checked, "song") + " need attention" }),
-      ok ? "Lyrics and sequence in ProPresenter are the same as Planning Center." : "Planning Center is treated as correct. Open a song to see exactly what differs.")));
-  r.songs.forEach((s) => root.append(songView(s)));
+      ok ? "Lyrics and sequence in ProPresenter are the same as Planning Center." : "Planning Center is treated as correct. To fix a song: Show in ProPresenter, paste the correct text over the slide, then re-check.")));
+  r.songs.forEach((s) => root.append(songView(s, r)));
   if (r.unmatched.length) {
     root.append(el("p", { class: "muted small", text: "In ProPresenter but not matched to a song in the plan (not checked): " + r.unmatched.join(", ") }));
   }
@@ -351,6 +418,7 @@ async function renderHistory() {
 }
 
 // ---- settings --------------------------------------------------------------
+let flash = "";
 async function renderSettings() {
   const root = $("view-settings");
   const [cfg, creds, agent] = await Promise.all([api("/api/config"), api("/api/credentials"), api("/api/agent")]);
@@ -394,14 +462,38 @@ async function renderSettings() {
     } catch (e) { results.replaceChildren(el("span", { class: "msg bad", text: e.message })); }
     testBtn.disabled = false;
   } });
-  const credLine = (label, ok) => el("div", { class: "status-line" }, el("strong", { text: (ok ? "✓ " : "✕ ") + label }), el("span", { class: "muted", text: ok ? "saved in your Keychain" : "missing" }));
+  const credLine = (label, ok) => el("div", { class: "status-line" }, el("strong", { text: (ok ? "✓ " : "✕ ") + label }), el("span", { class: "muted", text: ok ? "saved in your Keychain" : "not saved" }));
+  const saved = creds.app_id && creds.secret;
+  const credMsg = el("div", { class: "msg", style: "margin: 8px 0 0", "aria-live": "polite" });
+  if (flash) { credMsg.className = "msg ok"; credMsg.textContent = flash; flash = ""; }
+  const appId = el("input", { type: "text", id: "f-appid", autocomplete: "off", spellcheck: "false" });
+  const secret = el("input", { type: "password", id: "f-secret", autocomplete: "off", spellcheck: "false" });
+  const saveBtn = el("button", { class: "primary", text: "Save and test", onclick: async () => {
+    saveBtn.disabled = true; credMsg.className = "msg"; credMsg.textContent = "Checking with Planning Center…";
+    try {
+      const r = await api("/api/credentials", { app_id: appId.value, secret: secret.value });
+      appId.value = ""; secret.value = "";
+      flash = "Saved. Planning Center accepted the login" + (r.service_types.length ? ". Service types found: " + r.service_types.join(", ") + "." : ".");
+      renderSettings();
+    } catch (e) { credMsg.className = "msg bad"; credMsg.textContent = e.message; saveBtn.disabled = false; }
+  } });
+  const form = el("div", { hidden: saved },
+    el("p", { class: "muted small", text: "Create a Personal Access Token at api.planningcenteronline.com/oauth/applications, then paste its two values here. They are checked with Planning Center first, then stored in your Mac’s Keychain, not in a file. This page never shows the Secret again." }),
+    field("f-appid", "Application ID", appId),
+    field("f-secret", "Secret", secret),
+    saveBtn);
+  let removeBtn;
+  removeBtn = el("button", { class: "danger", text: "Remove saved login", onclick: async () => {
+    if (!removeBtn.dataset.sure) { removeBtn.dataset.sure = "1"; removeBtn.textContent = "Click again to remove"; return; }
+    await api("/api/credentials", { action: "clear" }); renderSettings();
+  } });
+  const replaceBtn = el("button", { text: "Replace…", onclick: () => { form.hidden = !form.hidden; } });
   root.append(el("div", { class: "panel" },
     el("h2", { text: "Planning Center login" }),
     credLine("Application ID", creds.app_id), credLine("Secret", creds.secret),
-    el("p", { class: "hint muted small", text: "These live in your Mac’s Keychain, never in a file. To set or replace them, run these in Terminal (each asks for the value):" }),
-    el("p", {}, el("code", { text: 'security add-generic-password -U -a "$USER" -s pco-app-id -w' })),
-    el("p", {}, el("code", { text: 'security add-generic-password -U -a "$USER" -s pco-secret -w' })),
-    testBtn, results));
+    saved ? el("div", { class: "fixbar" }, replaceBtn, removeBtn) : null,
+    form, credMsg,
+    el("div", { class: "fixbar" }, testBtn), results));
 
   const agentMsg = el("span", { class: "msg", "aria-live": "polite" });
   const agentLine = el("p", { text: agent.loaded ? "✓ Installed. The check runs automatically each time you log in." : agent.installed ? "Installed but not running. Try removing and installing it again." : "Not installed. The check only runs when you press the button here." });

@@ -102,6 +102,18 @@ class Comparing(unittest.TestCase):
         issues, _ = check.compare(pco, pp)
         self.assertEqual(len(issues), 2)
 
+    def test_issue_records_which_sections_it_touches(self):
+        pco = [{"name": n, "words": check.words(x), "lines": [x]} for n, x in
+               (("Verse 1", "one two three"), ("Chorus 1", "four five six"), ("Verse 2", "seven eight nine"))]
+        pp = [{"name": "", "words": check.words("one two three four five six seven eight nope"), "lines": []}]
+        issues, _ = check.compare(pco, pp)
+        self.assertEqual((issues[0]["first"], issues[0]["last"]), (2, 2))
+
+    def test_expected_sections_keep_original_lines(self):
+        arr = {"lyrics": "Verse 1\nWing your flight o’er all the earth;\n", "sequence_full": []}
+        got, _, _ = check.expected_sections(arr)
+        self.assertEqual(got[0]["lines"], ["Wing your flight o’er all the earth;"])
+
     def test_extra_section_is_found(self):
         issues, _ = check.compare(secs(*self.base), secs(*self.base, ("Chorus 1", "My chains are gone")))
         self.assertEqual([i["kind"] for i in issues], ["extra"])

@@ -60,19 +60,30 @@ Opens a page in your browser (it only listens on this computer) with:
 
 - **Results:** each song with a ✓ or ✕, and for every difference the words
   Planning Center has next to the words ProPresenter has, highlighted.
+- **Fixing a song:** ProPresenter's network API cannot edit slide text (the spec
+  has no endpoint for it), so fixes are guided, not automatic. For each song the
+  page has **Show in ProPresenter** (selects the song in ProPresenter's window;
+  nothing goes on screen), **Copy correct text** for each difference (the
+  original Planning Center wording and line breaks), **Copy all correct lyrics**,
+  and **I fixed it, re-check**.
 - **Run check now:** re-check after you fix something in ProPresenter, optionally
   for a specific plan date.
 - **History:** the last 60 checks.
 - **Settings:** service type, ProPresenter address, wait time, notifications;
-  a "Test connections" button; whether the Planning Center login is saved; and
-  install/remove for the login job.
+  a "Test connections" button; the Planning Center login (paste the Application
+  ID and Secret, replace or remove them); and install/remove for the login job.
 
 When the login job finds problems it opens this page for you automatically. If
 everything matches you only get a notification. The page shuts itself down after
 four hours without use.
 
-The Planning Center login can't be typed into the page on purpose; set it with
-`./install.sh` or the two `security` commands shown in Settings.
+**Planning Center login in the page.** Pasted values are first tried against
+Planning Center, and are only saved if it accepts them, so a typo can't replace
+a working login. They are stored in your login Keychain through macOS's
+`security` tool (the same as `./install.sh`), and the page never shows the Secret
+again. While `security` runs, the values are briefly visible to other programs
+running as you. You can also set the login in Terminal:
+`security add-generic-password -U -a "$USER" -s pco-app-id -w` (and `pco-secret`).
 
 ## What happens at login
 

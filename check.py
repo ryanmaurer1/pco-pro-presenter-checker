@@ -207,7 +207,7 @@ def expected_sections(arr):
         picks = [b for b in blocks if b["lines"]]
 
     return [
-        {"name": "%s %d" % (b["label"], b["number"]), "words": words(" ".join(b["lines"]))}
+        {"name": "%s %d" % (b["label"], b["number"]), "words": words(" ".join(b["lines"])), "lines": b["lines"]}
         for b in picks
     ], warnings, notes
 
@@ -347,9 +347,12 @@ def compare(pco_secs, pp_secs):
     for _, i1, i2, j1, j2 in merged:
         tag = "replace" if i2 > i1 and j2 > j1 else "delete" if i2 > i1 else "insert"
         k = min(max(i1 if tag != "insert" else i1 - 1, 0), len(a) - 1)
+        last = a_at[min(max(i2 - 1, k), len(a) - 1)] if a else 0
         issues.append({
             "section": pco_secs[a_at[k]]["name"] if a else "",
             "position": a_at[k] + 1 if a else 0,
+            "first": a_at[k] if a else 0,
+            "last": last,
             "kind": KINDS[tag],
             "pco": " ".join(a[i1:i2]),
             "pp": " ".join(b[j1:j2]),
@@ -423,6 +426,8 @@ def run(target):
         issues, notes = compare(pco_secs, pp_secs)
         pp_arr = item["presentation_info"].get("arrangement_name") or ""
         entry["pp_arrangement"] = pp_arr
+        entry["pp_uuid"] = item["presentation_info"]["presentation_uuid"]
+        entry["pco_sections"] = [{"name": x["name"], "lines": x["lines"]} for x in pco_secs]
         entry["issues"], entry["warnings"] = issues, warns
         entry["notes"] = pco_notes + pnotes + notes
         if canon(re.sub(r"\(pco\)", "", pp_arr, flags=re.I)) != canon(arr_name or ""):

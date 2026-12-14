@@ -8,6 +8,7 @@ localhost, and changes (POST) must come from the page itself, so other web
 pages in your browser cannot start checks or change settings.
 """
 import argparse
+import base64
 import getpass
 import http.server
 import json
@@ -17,6 +18,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -145,6 +147,59 @@ def keychain_has(service):
     return r.returncode == 0 and bool(r.stdout.strip())
 
 
+CRED_FIELD = re.compile(r"^[\x21-\x7e]{1,200}$")  # printable ASCII, no spaces
+
+
+def verify_pco_login(app_id, secret):
+    """Try the login against Planning Center. Returns (service type names, error).
+    The secret is never included in an error message."""
+    pair = base64.b64encode(("%s:%s" % (app_id, secret)).encode()).decode()
+    req = urllib.request.Request("https://api.planningcenteronline.com/services/v2/service_types",
+                                 headers={"Authorization": "Basic " + pair})
+    try:
+        data = json.load(urllib.request.urlopen(req, timeout=15))
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            return None, "Planning Center rejected that Application ID and Secret. Nothing was saved."
+        return None, "Planning Center answered with an error (HTTP %d). Nothing was saved." % e.code
+    except Exception:
+        return None, "Couldn't reach Planning Center to check them. Nothing was saved."
+    return [t["attributes"]["name"] for t in data.get("data", [])], None
+
+
+def save_pco_login(app_id, secret):
+    """Store in the login Keychain through macOS's own `security` tool, the same
+    way install.sh does, so the login job can read it without a permission prompt."""
+    for service, value in (("pco-app-id", app_id), ("pco-secret", secret)):
+        r = subprocess.run(["security", "add-generic-password", "-U", "-a", getpass.getuser(),
+                            "-s", service, "-w", value], capture_output=True)
+        if r.returncode != 0:
+            return "The Keychain wouldn't save it. Nothing was changed on the Planning Center side."
+    return None
+
+
+def clear_pco_login(services=("pco-app-id", "pco-secret")):
+    for service in services:
+        subprocess.run(["security", "delete-generic-password", "-a", getpass.getuser(), "-s", service],
+                       capture_output=True)
+
+
+UUID = re.compile(r"^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$")
+
+
+def focus_in_propresenter(uuid):
+    """Select the song in ProPresenter's window (this does not put anything on
+    screen) and bring ProPresenter to the front. Returns an error string or None."""
+    if not UUID.match(uuid):
+        return "not a presentation id"
+    try:
+        urllib.request.urlopen(read_config()["propresenter_url"] + "/v1/presentation/%s/focus" % uuid, timeout=5)
+    except Exception as e:  # unreachable, or the song is no longer in the library
+        return "ProPresenter didn't accept that: %s" % getattr(e, "reason", e)
+    subprocess.call(["open", "-a", "ProPresenter"])
+    return None
+
+
 def test_connections():
     r = subprocess.run([PY, "-I", os.path.join(HERE, "check.py"), "--test-connections"],
                        capture_output=True, text=True, cwd=HERE, timeout=60)
@@ -247,6 +302,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if err:
                 return self.send_json({"error": err}, 400)
             return self.send_json({k: cfg.get(k) for k in EDITABLE})
+        if path == "/api/credentials":
+            if data.get("action") == "clear":
+                clear_pco_login()
+                return self.send_json({"cleared": True})
+            app_id, secret = str(data.get("app_id", "")).strip(), str(data.get("secret", "")).strip()
+            if not CRED_FIELD.match(app_id) or not CRED_FIELD.match(secret):
+                return self.send_json({"error": "Enter both the Application ID and the Secret (no spaces)."}, 400)
+            names, err = verify_pco_login(app_id, secret)
+            if err:
+                return self.send_json({"error": err}, 400)
+            err = save_pco_login(app_id, secret)
+            if err:
+                return self.send_json({"error": err}, 500)
+            return self.send_json({"saved": True, "service_types": names})
+        if path == "/api/focus":
+            err = focus_in_propresenter(str(data.get("uuid", "")))
+            return self.send_json({"error": err}, 502) if err else self.send_json({"ok": True})
         if path == "/api/test":
             return self.send_json(test_connections())
         if path == "/api/agent":
