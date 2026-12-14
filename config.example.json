@@ -1,0 +1,7 @@
+{
+  "service_type_name": "Worship Service",
+  "propresenter_url": "http://localhost:1025",
+  "wait_minutes": 15,
+  "notify": true,
+  "launch_propresenter": false
+}

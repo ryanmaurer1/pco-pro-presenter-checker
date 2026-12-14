@@ -1,0 +1,95 @@
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import check  # noqa: E402
+
+
+def secs(*pairs):
+    return [{"name": n, "words": check.words(t)} for n, t in pairs]
+
+
+class Normalising(unittest.TestCase):
+    def test_case_punctuation_and_quotes_ignored(self):
+        self.assertEqual(check.words("Wing your flight o’er all the earth;"),
+                         check.words("wing your flight o'er all the earth"))
+
+    def test_apostrophe_elisions_are_cosmetic(self):
+        self.assertTrue(check.cosmetic(["myst'ry"], ["mystery"]))
+        self.assertTrue(check.cosmetic(["ev'ry"], ["every"]))
+        self.assertTrue(check.cosmetic(["a", "live"], ["alive"]))
+
+    def test_real_wording_changes_are_not_cosmetic(self):
+        self.assertFalse(check.cosmetic(["hosts"], ["host"]))
+        self.assertFalse(check.cosmetic(["heav'n", "born"], ["heavenly"]))
+        self.assertFalse(check.cosmetic(["lamb"], ["ass"]))
+
+
+class ParsingPco(unittest.TestCase):
+    def test_sequence_expands_repeats_and_skips_empty_sections(self):
+        arr = {
+            "lyrics": "Intro\n\nVerse 1\nline one\n\nChorus\nsing out\n\nVerse 2\nline two\n\nChorus\n",
+            "sequence_full": [{"label": "Intro", "number": 1}, {"label": "Verse", "number": 1},
+                              {"label": "Chorus", "number": 1}, {"label": "Verse", "number": 2},
+                              {"label": "Chorus", "number": 1}],
+        }
+        got, warns, _ = check.expected_sections(arr)
+        self.assertEqual([s["name"] for s in got], ["Verse 1", "Chorus 1", "Verse 2", "Chorus 1"])
+        self.assertEqual(warns, [])
+
+    def test_header_then_blank_line_then_body(self):
+        arr = {"lyrics": "Verse 1\n\nJoy to the world\n\nVerse 2\n\nJoy to the earth\n", "sequence_full": []}
+        got, _, _ = check.expected_sections(arr)
+        self.assertEqual([s["name"] for s in got], ["Verse 1", "Verse 2"])
+
+    def test_direction_lines_are_not_lyrics(self):
+        arr = {"lyrics": "Verse 1\nsing\n<i>(repeat last line 3x)</i>\n", "sequence_full": []}
+        got, _, notes = check.expected_sections(arr)
+        self.assertEqual(got[0]["words"], ["sing"])
+        self.assertTrue(notes)
+
+    def test_sequence_naming_missing_lyrics_is_a_note_not_an_error(self):
+        arr = {"lyrics": "Verse 1\nsing\n", "sequence_full": [{"label": "Verse", "number": 1},
+                                                              {"label": "Bridge", "number": 1}]}
+        got, warns, notes = check.expected_sections(arr)
+        self.assertEqual(len(got), 1)
+        self.assertEqual(warns, [])
+        self.assertTrue(notes)
+
+
+class Comparing(unittest.TestCase):
+    base = [("Verse 1", "Amazing grace how sweet the sound"), ("Chorus 1", "My chains are gone")]
+
+    def test_identical_passes(self):
+        issues, _ = check.compare(secs(*self.base), secs(*self.base))
+        self.assertEqual(issues, [])
+
+    def test_grouping_and_line_breaks_do_not_matter(self):
+        one_block = secs(("", "Amazing grace\nhow sweet the sound, my chains are gone"))
+        issues, _ = check.compare(secs(*self.base), one_block)
+        self.assertEqual(issues, [])
+
+    def test_changed_word_is_found_and_located(self):
+        pp = secs(("Verse 1", "Amazing grace how sweet the sounds"), self.base[1])
+        issues, _ = check.compare(secs(*self.base), pp)
+        self.assertEqual(len(issues), 1)
+        self.assertIn("Verse 1", issues[0])
+
+    def test_missing_section_is_found(self):
+        issues, _ = check.compare(secs(*self.base, ("Chorus 1", "My chains are gone")), secs(*self.base))
+        self.assertEqual(len(issues), 1)
+        self.assertIn("missing from ProPresenter", issues[0])
+
+    def test_wrong_order_is_found(self):
+        issues, _ = check.compare(secs(*self.base), secs(self.base[1], self.base[0]))
+        self.assertTrue(issues)
+
+    def test_apostrophe_spelling_ignored(self):
+        pp = secs(("Verse 1", "Amazing grace how sweet the sound"), ("Chorus 1", "My chains are gone"))
+        pco = secs(("Verse 1", "Amazing grace how sweet the sound"), ("Chorus 1", "My chains are gon'e"))
+        self.assertEqual(check.compare(pco, pp)[0], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
