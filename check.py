@@ -21,12 +21,14 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = {"propresenter_url": "http://localhost:1025", "wait_minutes": 15, "notify": True,
-            "launch_propresenter": False}
+            "launch_propresenter": False, "ui_port": 8765}
 CONFIG_PATH = os.path.join(HERE, "config.json")
 CONFIG = dict(DEFAULTS)
 if os.path.exists(CONFIG_PATH):
     CONFIG.update(json.load(open(CONFIG_PATH)))
 REPORT_DIR = os.path.join(HERE, "reports")
+RUNS_DIR = os.path.join(HERE, "runs")
+KEEP_RUNS = 60
 
 HEADER = re.compile(
     r"^\s*(intro|verse|chorus|pre[- ]?chorus|post[- ]?chorus|bridge|tag|turn|"
@@ -313,37 +315,64 @@ def flatten(secs):
     return ws, at
 
 
+KINDS = {"replace": "changed", "delete": "missing", "insert": "extra"}
+MERGE_GAP = 2
+
+
 def compare(pco_secs, pp_secs):
     """Compare the words ProPresenter will show, in playback order, with the
     words Planning Center's arrangement calls for. How the words are grouped
     into sections or slides is irrelevant; section names only say where a
-    difference falls. Returns (issues, notes)."""
+    difference falls. Returns (issues, notes); each issue is a dict with
+    section, position, kind (changed|missing|extra), pco, pp, before, after."""
     a, a_at = flatten(pco_secs)
     b, b_at = flatten(pp_secs)
     notes = []
     if len(pp_secs) <= 1 or not any(s["name"].strip() for s in pp_secs):
         notes.append("ProPresenter has no section names for this song; checked as continuous text")
 
-    issues = []
     sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
-    for tag, i1, i2, j1, j2 in sm.get_opcodes():
-        if tag == "equal" or (tag == "replace" and cosmetic(a[i1:i2], b[j1:j2])):
-            continue
-        k = min(max(i1 if tag != "insert" else i1 - 1, 0), len(a) - 1)
-        loc = "%s (PCO position %d)" % (pco_secs[a_at[k]]["name"], a_at[k] + 1) if a else "start"
-        before = " ".join(a[max(0, i1 - 3):i1])
-        after = " ".join(a[i2:i2 + 3])
-        if tag == "replace":
-            what = "PCO says [%s] but ProPresenter has [%s]" % (clip(a[i1:i2]), clip(b[j1:j2]))
-        elif tag == "delete":
-            what = "missing from ProPresenter: [%s]" % clip(a[i1:i2])
+    ops = [op for op in sm.get_opcodes()
+           if op[0] != "equal" and not (op[0] == "replace" and cosmetic(a[op[1]:op[2]], b[op[3]:op[4]]))]
+    # A rewritten verse shares a few small words ("the", "in") with the original;
+    # treat differences separated by only a few matching words as one.
+    merged = []
+    for op in ops:
+        if merged and op[1] - merged[-1][2] <= MERGE_GAP:
+            merged[-1] = ("replace", merged[-1][1], op[2], merged[-1][3], op[4])
         else:
-            what = "extra in ProPresenter: [%s]" % clip(b[j1:j2])
-        issues.append("%s: %s%s" % (loc, what, "   (around: ...%s | %s...)" % (before, after) if before or after else ""))
+            merged.append(op)
+
+    issues = []
+    for _, i1, i2, j1, j2 in merged:
+        tag = "replace" if i2 > i1 and j2 > j1 else "delete" if i2 > i1 else "insert"
+        k = min(max(i1 if tag != "insert" else i1 - 1, 0), len(a) - 1)
+        issues.append({
+            "section": pco_secs[a_at[k]]["name"] if a else "",
+            "position": a_at[k] + 1 if a else 0,
+            "kind": KINDS[tag],
+            "pco": " ".join(a[i1:i2]),
+            "pp": " ".join(b[j1:j2]),
+            "before": " ".join(a[max(0, i1 - 3):i1]),
+            "after": " ".join(a[i2:i2 + 3]),
+        })
     return issues, notes
 
 
-# --- main --------------------------------------------------------------------
+def describe(issue):
+    where = "%s (PCO position %d)" % (issue["section"], issue["position"]) if issue["section"] else "start"
+    pco, pp = clip(issue["pco"].split()), clip(issue["pp"].split())
+    if issue["kind"] == "changed":
+        what = "PCO says [%s] but ProPresenter has [%s]" % (pco, pp)
+    elif issue["kind"] == "missing":
+        what = "missing from ProPresenter: [%s]" % pco
+    else:
+        what = "extra in ProPresenter: [%s]" % pp
+    around = "   (around: ...%s | %s...)" % (issue["before"], issue["after"]) if issue["before"] or issue["after"] else ""
+    return "%s: %s%s" % (where, what, around)
+
+
+# --- running -----------------------------------------------------------------
 
 def notify(title, body):
     if not CONFIG.get("notify", True):
@@ -352,7 +381,12 @@ def notify(title, body):
     subprocess.call(["osascript", "-e", 'display notification "%s" with title "%s"' % (esc(body), esc(title))])
 
 
+def now_iso():
+    return datetime.datetime.now().isoformat(timespec="seconds")
+
+
 def run(target):
+    """Returns a result dict (see README) describing every song checked."""
     pco, pp = PCO(), ProPresenter()
     if CONFIG.get("launch_propresenter"):
         subprocess.call(["open", "-a", "ProPresenter"])
@@ -363,8 +397,7 @@ def run(target):
     pp_items = [i for i in pp_playlist["items"] if i["type"] == "presentation"]
     log("ProPresenter playlist '%s': %d presentations" % (plan_name, len(pp_items)))
 
-    lines, bad, checked = ["Lyrics check: %s" % plan_name, ""], 0, 0
-    used = set()
+    songs, used = [], set()
     for song in pco.songs(plan["id"]):
         want = title_key(song["title"])
         best = max(
@@ -376,47 +409,132 @@ def run(target):
         if best is not None:
             ratio = difflib.SequenceMatcher(None, want, title_key(pp_items[best]["id"]["name"])).ratio()
         arr_name = song["arrangement"].get("name")
-        head = "%s  (PCO arrangement: %s)" % (song["title"], arr_name)
-        checked += 1
+        entry = {"title": song["title"], "pco_arrangement": arr_name, "pp_arrangement": None,
+                 "status": "ok", "issues": [], "warnings": [], "notes": []}
+        songs.append(entry)
         if best is None or ratio < 0.6:
-            bad += 1
-            lines += ["[FAIL] " + head, "   not found in the ProPresenter playlist", ""]
+            entry["status"] = "notfound"
+            entry["notes"].append("not found in the ProPresenter playlist")
             continue
         used.add(best)
         item = pp_items[best]
         pco_secs, warns, pco_notes = expected_sections(song["arrangement"])
         pp_secs, pnotes = pp.sections(item)
         issues, notes = compare(pco_secs, pp_secs)
-        issues = warns + issues
-        notes = pco_notes + pnotes + notes
         pp_arr = item["presentation_info"].get("arrangement_name") or ""
+        entry["pp_arrangement"] = pp_arr
+        entry["issues"], entry["warnings"] = issues, warns
+        entry["notes"] = pco_notes + pnotes + notes
         if canon(re.sub(r"\(pco\)", "", pp_arr, flags=re.I)) != canon(arr_name or ""):
-            notes.append("ProPresenter arrangement is '%s', PCO is '%s'" % (pp_arr, arr_name))
+            entry["notes"].append("ProPresenter arrangement is '%s', PCO is '%s'" % (pp_arr, arr_name))
         if issues:
-            bad += 1
-            lines.append("[FAIL] " + head)
-            lines += ["   - " + i for i in issues]
-        else:
-            lines.append("[ OK ] " + head)
-        lines += ["   note: " + n for n in notes]
-        lines.append("")
+            entry["status"] = "fail"
 
-    extra = [i["id"]["name"] for k, i in enumerate(pp_items) if k not in used]
-    if extra:
-        lines += ["In ProPresenter but not matched to a PCO song (not checked): " + "; ".join(extra), ""]
-    return plan_name, checked, bad, "\n".join(lines)
+    failed = sum(1 for s in songs if s["status"] != "ok")
+    return {
+        "version": 1, "ran_at": now_iso(), "target_date": target.isoformat(),
+        "plan": plan_name, "plan_id": plan["id"],
+        "status": "issues" if failed else "ok", "checked": len(songs), "failed": failed,
+        "songs": songs, "error": None,
+        "unmatched": [i["id"]["name"] for k, i in enumerate(pp_items) if k not in used],
+    }
+
+
+def error_result(target, message):
+    return {"version": 1, "ran_at": now_iso(), "target_date": target.isoformat(), "plan": None,
+            "plan_id": None, "status": "error", "checked": 0, "failed": 0, "songs": [],
+            "unmatched": [], "error": message}
+
+
+def render_report(r):
+    if r["status"] == "error":
+        return "Lyrics check could not run: %s\n" % r["error"]
+    lines = ["Lyrics check: %s" % r["plan"], ""]
+    for s in r["songs"]:
+        head = "%s  (PCO arrangement: %s)" % (s["title"], s["pco_arrangement"])
+        lines.append(("[ OK ] " if s["status"] == "ok" else "[FAIL] ") + head)
+        lines += ["   - " + describe(i) for i in s["issues"]]
+        lines += ["   warning: " + w for w in s["warnings"]]
+        lines += ["   note: " + n for n in s["notes"]]
+        lines.append("")
+    if r["unmatched"]:
+        lines += ["In ProPresenter but not matched to a PCO song (not checked): " + "; ".join(r["unmatched"]), ""]
+    return "\n".join(lines)
+
+
+def save_result(r):
+    """Writes runs/<stamp>.json, runs/latest.json and reports/<plan date>.txt."""
+    os.makedirs(RUNS_DIR, exist_ok=True)
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    payload = json.dumps(r, indent=1)
+    for name in (stamp + ".json", "latest.json"):
+        with open(os.path.join(RUNS_DIR, name), "w") as f:
+            f.write(payload)
+    old = sorted(f for f in os.listdir(RUNS_DIR) if re.match(r"^\d{8}-\d{6}\.json$", f))[:-KEEP_RUNS]
+    for f in old:
+        os.remove(os.path.join(RUNS_DIR, f))
+    path = os.path.join(REPORT_DIR, "%s.txt" % r["target_date"])
+    with open(path, "w") as f:
+        f.write(render_report(r))
+    return path
+
+
+def test_connections():
+    out = {}
+    try:
+        v = http_json(CONFIG["propresenter_url"] + "/version", timeout=5)
+        out["propresenter"] = {"ok": True, "detail": v.get("host_description", "ProPresenter")}
+    except Exception as e:  # any failure just means "not reachable"
+        out["propresenter"] = {"ok": False, "detail": str(getattr(e, "reason", e))}
+    try:
+        pco = PCO()
+        pco.get("service_types")
+        out["planning_center"] = {"ok": True, "detail": "service type id %s" % pco.sid}
+    except CannotRun as e:
+        out["planning_center"] = {"ok": False, "detail": str(e)}
+    return out
+
+
+def open_ui():
+    """Open the status page, starting its server first if needed. The server is
+    left running (the login job sets AbandonProcessGroup)."""
+    port = CONFIG["ui_port"]
+    url = "http://127.0.0.1:%d/" % port
+    try:
+        urllib.request.urlopen(url + "api/ping", timeout=1)
+    except Exception:
+        out = open(os.path.expanduser("~/Library/Logs/pco-lyrics-check-ui.log"), "a")
+        subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "ui.py"), "--no-open"],
+                         stdout=out, stderr=out, start_new_session=True)
+        time.sleep(1.5)
+    subprocess.call(["open", url])
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--date", help="check the plan on/after this date (YYYY-MM-DD); default today")
     ap.add_argument("--no-notify", action="store_true")
+    ap.add_argument("--wait-minutes", type=float, help="override how long to wait for ProPresenter/Planning Center")
+    ap.add_argument("--auto", action="store_true",
+                    help="unattended run (used by the login job): open the status page if there are problems")
     ap.add_argument("--test-credentials", action="store_true",
                     help="verify the Planning Center login and service type, then exit")
+    ap.add_argument("--test-connections", action="store_true",
+                    help="print JSON saying whether ProPresenter and Planning Center are reachable")
     args = ap.parse_args()
     if not os.path.exists(CONFIG_PATH):
         sys.exit("config.json not found; run ./install.sh first (or copy config.example.json)")
+    if args.no_notify:
+        CONFIG["notify"] = False
+    if args.wait_minutes is not None:
+        CONFIG["wait_minutes"] = args.wait_minutes
+    if args.test_connections:
+        CONFIG["wait_minutes"] = 0
+        print(json.dumps(test_connections()))
+        return 0
     if args.test_credentials:
+        CONFIG["wait_minutes"] = 0
         try:
             pco = PCO()
             pco.get("service_types")
@@ -425,27 +543,26 @@ def main():
         except CannotRun as e:
             print("FAILED: %s" % e)
             return 2
-    if args.no_notify:
-        CONFIG["notify"] = False
     target = datetime.date.fromisoformat(args.date) if args.date else datetime.date.today()
 
     try:
-        plan_name, checked, bad, report = run(target)
+        result = run(target)
     except CannotRun as e:
         log("could not run: %s" % e)
+        save_result(error_result(target, str(e)))
         notify("Lyrics check could not run", str(e))
         return 2
 
-    os.makedirs(REPORT_DIR, exist_ok=True)
-    path = os.path.join(REPORT_DIR, "%s.txt" % target.isoformat())
-    with open(path, "w") as f:
-        f.write(report + "\n")
-    print(report)
+    path = save_result(result)
+    print(render_report(result))
     log("report saved: %s" % path)
-    if bad:
-        notify("Lyrics check: %d of %d songs need attention" % (bad, checked), "See %s" % path)
+    if result["failed"]:
+        notify("Lyrics check: %d of %d songs need attention" % (result["failed"], result["checked"]),
+               "Open the status page or see %s" % path)
+        if args.auto:
+            open_ui()
         return 1
-    notify("Lyrics check passed", "All %d songs match Planning Center (%s)" % (checked, plan_name))
+    notify("Lyrics check passed", "All %d songs match Planning Center (%s)" % (result["checked"], result["plan"]))
     return 0
 
 

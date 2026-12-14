@@ -6,8 +6,6 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 DIR="$(pwd)"
-LABEL="com.pco-lyrics-check"
-PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/pco-lyrics-check.log"
 PY=/usr/bin/python3
 
@@ -53,25 +51,11 @@ if ! "$PY" -I check.py --test-credentials; then
 fi
 
 # 3. LaunchAgent: run at every login
-mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
-DIR="$DIR" PLIST="$PLIST" LOG="$LOG" LABEL="$LABEL" PY="$PY" "$PY" - <<'EOF'
-import os, plistlib
-plist = {
-    "Label": os.environ["LABEL"],
-    "ProgramArguments": [os.environ["PY"], "-I", os.path.join(os.environ["DIR"], "check.py")],
-    "RunAtLoad": True,
-    "StandardOutPath": os.environ["LOG"],
-    "StandardErrorPath": os.environ["LOG"],
-}
-with open(os.environ["PLIST"], "wb") as f:
-    plistlib.dump(plist, f)
-EOF
-
-launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$PLIST"
+mkdir -p "$HOME/Library/Logs"
+"$PY" -I agent.py install
 
 echo
 echo "Installed. The check runs at every login and has just started now."
-echo "  log:     $LOG"
-echo "  reports: $DIR/reports/"
-echo "  remove:  $DIR/uninstall.sh"
+echo "  status page: ./ui.sh"
+echo "  log:         $LOG"
+echo "  remove:      $DIR/uninstall.sh"

@@ -3,10 +3,8 @@
 # Keychain items alone; the commands to delete those are printed at the end.
 set -euo pipefail
 
-PLIST="$HOME/Library/LaunchAgents/com.pco-lyrics-check.plist"
-launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
-rm -f "$PLIST"
-echo "Removed the login job."
+cd "$(dirname "$0")"
+/usr/bin/python3 -I agent.py remove
 echo "To also delete the saved Planning Center login:"
 echo "    security delete-generic-password -a \"\$USER\" -s pco-app-id"
 echo "    security delete-generic-password -a \"\$USER\" -s pco-secret"

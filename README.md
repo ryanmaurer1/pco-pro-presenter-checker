@@ -50,6 +50,30 @@ never written to a file in this folder.
 It then installs a LaunchAgent so the check runs every time you log in. Remove
 it with `./uninstall.sh`.
 
+## Status page
+
+```
+./ui.sh
+```
+
+Opens a page in your browser (it only listens on this computer) with:
+
+- **Results:** each song with a ✓ or ✕, and for every difference the words
+  Planning Center has next to the words ProPresenter has, highlighted.
+- **Run check now:** re-check after you fix something in ProPresenter, optionally
+  for a specific plan date.
+- **History:** the last 60 checks.
+- **Settings:** service type, ProPresenter address, wait time, notifications;
+  a "Test connections" button; whether the Planning Center login is saved; and
+  install/remove for the login job.
+
+When the login job finds problems it opens this page for you automatically. If
+everything matches you only get a notification. The page shuts itself down after
+four hours without use.
+
+The Planning Center login can't be typed into the page on purpose; set it with
+`./install.sh` or the two `security` commands shown in Settings.
+
 ## What happens at login
 
 1. Waits (up to `wait_minutes`) for the network and for ProPresenter's API.
@@ -57,10 +81,11 @@ it with `./uninstall.sh`.
 3. Waits for ProPresenter to have a playlist with the plan's date as its name,
    which is what ProPresenter's Planning Center sync creates. If your sync needs
    a manual click, do it and the check carries on.
-4. Compares and reports.
+4. Compares, saves the result, and shows a notification. If anything differs it
+   also opens the status page.
 
 If it can't run (no network, ProPresenter closed, wrong login) you get a
-notification saying why.
+notification saying why, and the reason is recorded in History.
 
 ## Run it by hand
 
@@ -69,6 +94,7 @@ python3 -I check.py                    # today's plan, or the next one
 python3 -I check.py --date 2026-12-13  # a specific plan
 python3 -I check.py --no-notify
 python3 -I check.py --test-credentials
+python3 -I check.py --test-connections   # JSON: is ProPresenter / Planning Center reachable
 ```
 
 Exit code: 0 all songs match, 1 mismatches found, 2 could not run.
@@ -83,11 +109,13 @@ Exit code: 0 all songs match, 1 mismatches found, 2 could not run.
 | `wait_minutes` | how long to wait for the network, ProPresenter and the playlist |
 | `notify` | show macOS notifications |
 | `launch_propresenter` | open ProPresenter if it isn't running |
+| `ui_port` | port for the status page (default 8765) |
 
 ## Files
 
-- Log: `~/Library/Logs/pco-lyrics-check.log`
-- Reports: `reports/`
+- Log: `~/Library/Logs/pco-lyrics-check.log` (status page: `pco-lyrics-check-ui.log`)
+- Reports: `reports/` (text) and `runs/` (the same results as JSON, which the page reads)
+- `check.py` the checker, `ui.py` + `ui/index.html` the status page, `agent.py` the login job
 - Tests: `python3 -I -m unittest discover -s tests`
 
 ## Limits

@@ -74,16 +74,42 @@ class Comparing(unittest.TestCase):
         pp = secs(("Verse 1", "Amazing grace how sweet the sounds"), self.base[1])
         issues, _ = check.compare(secs(*self.base), pp)
         self.assertEqual(len(issues), 1)
-        self.assertIn("Verse 1", issues[0])
+        self.assertEqual(issues[0]["section"], "Verse 1")
+        self.assertEqual(issues[0]["kind"], "changed")
+        self.assertEqual((issues[0]["pco"], issues[0]["pp"]), ("sound", "sounds"))
 
     def test_missing_section_is_found(self):
         issues, _ = check.compare(secs(*self.base, ("Chorus 1", "My chains are gone")), secs(*self.base))
         self.assertEqual(len(issues), 1)
-        self.assertIn("missing from ProPresenter", issues[0])
+        self.assertEqual(issues[0]["kind"], "missing")
+        self.assertEqual(issues[0]["pco"], "my chains are gone")
 
     def test_wrong_order_is_found(self):
         issues, _ = check.compare(secs(*self.base), secs(self.base[1], self.base[0]))
         self.assertTrue(issues)
+
+    def test_rewritten_verse_is_one_difference_not_fragments(self):
+        pco = secs(("Verse 3", "Sinners wrung with true repentance doomed for guilt to endless pains justice now revokes the sentence mercy calls you break your chains"))
+        pp = secs(("Verse 3", "Sages leave your contemplations brighter visions beam afar seek the great desire of nations ye have seen his natal star"))
+        issues, _ = check.compare(pco, pp)
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0]["kind"], "changed")
+
+    def test_distant_differences_stay_separate(self):
+        text = "one two three four five six seven eight nine ten"
+        pco = secs(("Verse 1", text))
+        pp = secs(("Verse 1", text.replace("two", "2x").replace("nine", "9x")))
+        issues, _ = check.compare(pco, pp)
+        self.assertEqual(len(issues), 2)
+
+    def test_extra_section_is_found(self):
+        issues, _ = check.compare(secs(*self.base), secs(*self.base, ("Chorus 1", "My chains are gone")))
+        self.assertEqual([i["kind"] for i in issues], ["extra"])
+
+    def test_issue_can_be_described_in_one_line(self):
+        pp = secs(("Verse 1", "Amazing grace how sweet the sounds"), self.base[1])
+        issues, _ = check.compare(secs(*self.base), pp)
+        self.assertIn("Verse 1 (PCO position 1)", check.describe(issues[0]))
 
     def test_apostrophe_spelling_ignored(self):
         pp = secs(("Verse 1", "Amazing grace how sweet the sound"), ("Chorus 1", "My chains are gone"))
