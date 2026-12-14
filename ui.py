@@ -24,7 +24,8 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import agent  # noqa: E402
-from check import CONFIG, CONFIG_PATH, DEFAULTS, RUNS_DIR  # noqa: E402
+import check  # noqa: E402
+from check import CONFIG, CONFIG_PATH, DEFAULTS, RUNS_DIR, CannotRun  # noqa: E402
 
 PY = sys.executable
 RUN_ID = re.compile(r"^\d{8}-\d{6}$")
@@ -74,6 +75,8 @@ def save_config(update):
         json.dump(cfg, f, indent=2)
         f.write("\n")
     os.replace(tmp, CONFIG_PATH)
+    CONFIG.clear()
+    CONFIG.update(cfg)
     return cfg, None
 
 
@@ -184,6 +187,151 @@ def clear_pco_login(services=("pco-app-id", "pco-secret")):
                        capture_output=True)
 
 
+# --- ProPresenter network ------------------------------------------------------
+
+quick_lock = threading.Lock()
+
+
+class quick:
+    """Run Planning Center / ProPresenter lookups without the long login-time waits."""
+    def __enter__(self):
+        quick_lock.acquire()
+        self.old = CONFIG["wait_minutes"]
+        CONFIG["wait_minutes"] = 0
+
+    def __exit__(self, *exc):
+        CONFIG["wait_minutes"] = self.old
+        quick_lock.release()
+
+
+def pp_status():
+    return check.propresenter_status(url=read_config()["propresenter_url"])
+
+
+def plan_enable(st):
+    """What turning the network on would involve, given ProPresenter's state."""
+    return {"on": "none", "port_changed": "use_port", "not_running": "launch", "off": "needs_restart"}.get(
+        st["state"], "nothing_safe")
+
+
+def wait_for_propresenter(seconds=75):
+    end = time.time() + seconds
+    while True:
+        st = pp_status()
+        if st["state"] == "port_changed":
+            save_config({"propresenter_url": st["alt_url"]})
+            st = pp_status()
+        if st["state"] == "on" or time.time() >= end:
+            return st
+        time.sleep(2)
+
+
+def set_network_pref():
+    subprocess.run(["defaults", "write", check.PP_DOMAIN, "networkEnabled", "-bool", "true"], capture_output=True)
+
+
+def quit_propresenter():
+    """Ask ProPresenter to close the normal way. Returns an error message or None."""
+    try:
+        r = subprocess.run(["osascript", "-e", 'tell application "ProPresenter" to quit'],
+                           capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return "ProPresenter didn't respond to the request to close."
+    if r.returncode != 0:
+        return ("macOS didn't allow this tool to close ProPresenter. You can allow it in System Settings > "
+                "Privacy & Security > Automation, or just close ProPresenter yourself.")
+    for _ in range(40):
+        if not check.is_running():
+            return None
+        time.sleep(1)
+    return "ProPresenter is still open (it may be asking you something). Close it yourself, then press the button again."
+
+
+def propresenter_action(action):
+    """Returns (body, http status)."""
+    st = pp_status()
+    plan = plan_enable(st)
+    if action == "use_port":
+        if st["state"] != "port_changed":
+            return {"error": "The port hasn't changed."}, 409
+        save_config({"propresenter_url": st["alt_url"]})
+        return pp_status(), 200
+    if action == "enable":
+        if plan == "none":
+            return st, 200
+        if plan == "use_port":
+            return propresenter_action("use_port")
+        if plan == "launch":
+            set_network_pref()
+            subprocess.call(["open", "-a", "ProPresenter"])
+            st = wait_for_propresenter()
+            return (st, 200) if st["state"] == "on" else ({"error": "ProPresenter opened but isn't answering yet. " + st["message"]}, 504)
+        if plan == "needs_restart":
+            return {"needs_restart": True, "error": "ProPresenter has to close and reopen to turn this on."}, 409
+        return {"error": st["message"]}, 409
+    if action == "restart":
+        if st["state"] != "off":
+            return {"error": "No restart is needed right now."}, 409
+        err = quit_propresenter()
+        if err:
+            return {"error": err}, 500
+        set_network_pref()
+        subprocess.call(["open", "-a", "ProPresenter"])
+        st = wait_for_propresenter()
+        return (st, 200) if st["state"] == "on" else ({"error": "ProPresenter reopened but isn't answering yet. " + st["message"]}, 504)
+    return {"error": "unknown action"}, 400
+
+
+# --- first-time setup checklist --------------------------------------------------
+
+def setup_status():
+    cfg = read_config()
+    steps, service_types = [], []
+    with quick():
+        st = pp_status()
+        steps.append({"id": "network", "done": st["state"] == "on", "state": st["state"], "detail": st["message"]})
+
+        saved = keychain_has("pco-app-id") and keychain_has("pco-secret")
+        pco, login_detail = None, "Not set up yet."
+        if saved:
+            try:
+                pco = check.PCO()
+                service_types = [t["attributes"]["name"] for t in pco.get("service_types")["data"]]
+                login_detail = "Planning Center accepted the login."
+            except CannotRun as e:
+                pco, login_detail = None, str(e)
+        steps.append({"id": "login", "done": pco is not None, "detail": login_detail})
+
+        name = cfg.get("service_type_name") or ""
+        found = pco is not None and name.casefold() in [n.casefold() for n in service_types]
+        steps.append({"id": "service", "done": found, "name": name,
+                      "detail": ("Using “%s”." % name) if found else "Pick the service your plans are in."})
+
+        plan_done, plan_detail = False, "Finish the steps above first."
+        if found and st["state"] == "on":
+            try:
+                plan = pco.pick_plan(datetime_today())
+                name_ = plan["attributes"]["dates"]
+                check.ProPresenter().playlist(name_)
+                plan_done, plan_detail = True, "“%s” is in ProPresenter." % name_
+            except CannotRun as e:
+                plan_detail = str(e)
+        steps.append({"id": "plan", "done": plan_done, "detail": plan_detail})
+
+    done_runs = [r for r in list_runs() if r["status"] in ("ok", "issues")]
+    steps.append({"id": "check", "done": bool(done_runs),
+                  "detail": ("Last check: %s." % done_runs[0]["plan"]) if done_runs else "No check has run yet."})
+    job = agent.status()
+    steps.append({"id": "job", "done": job["loaded"],
+                  "detail": "Runs each time this Mac starts." if job["loaded"] else "Not installed."})
+    return {"steps": steps, "service_types": service_types}
+
+
+def datetime_today():
+    import datetime
+    return datetime.date.today()
+
+
 UUID = re.compile(r"^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$")
 
 
@@ -282,6 +430,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json({"app_id": keychain_has("pco-app-id"), "secret": keychain_has("pco-secret")})
         if path == "/api/agent":
             return self.send_json(agent.status())
+        if path == "/api/propresenter":
+            return self.send_json(pp_status())
+        if path == "/api/setup":
+            return self.send_json(setup_status())
         self.send_json({"error": "not found"}, 404)
 
     def do_POST(self):
@@ -316,6 +468,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if err:
                 return self.send_json({"error": err}, 500)
             return self.send_json({"saved": True, "service_types": names})
+        if path == "/api/propresenter":
+            body, code = propresenter_action(str(data.get("action", "")))
+            return self.send_json(body, code)
         if path == "/api/focus":
             err = focus_in_propresenter(str(data.get("uuid", "")))
             return self.send_json({"error": err}, 502) if err else self.send_json({"ok": True})

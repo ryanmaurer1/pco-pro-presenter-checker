@@ -121,6 +121,17 @@
   details.correct pre { margin: 6px 0 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line);
                         border-radius: 8px; white-space: pre-wrap; font: inherit; overflow-wrap: anywhere; }
   .songbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 0 2px; }
+  .step-head { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
+  .step-head h2 { margin: 0; flex: 1; }
+  .num { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center;
+         font-size: 13px; font-weight: 600; color: var(--muted); flex: none; }
+  .num.done { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  ol.how { margin: 8px 0 12px; padding-left: 20px; }
+  ol.how li { margin: 4px 0; }
+  .confirm { margin-top: 10px; padding: 10px 14px; border-radius: 8px; background: var(--warn-bg); color: var(--text); }
+  .confirm p { margin: 0 0 8px; }
+  select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%; }
+  a { color: var(--accent); }
   .notes { margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
   .notes li { margin: 3px 0; }
   .notes li.warn { color: var(--warn); }
@@ -160,6 +171,7 @@
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tab-setup" aria-selected="false" aria-controls="view-setup">Setup</button>
     <button role="tab" id="tab-results" aria-selected="true" aria-controls="view-results">Results</button>
     <button role="tab" id="tab-history" aria-selected="false" aria-controls="view-history">History</button>
     <button role="tab" id="tab-settings" aria-selected="false" aria-controls="view-settings">Settings</button>
@@ -168,6 +180,7 @@
   <div id="progress" class="progress" hidden aria-live="polite"></div>
 
   <main>
+    <section id="view-setup" role="tabpanel" aria-labelledby="tab-setup" hidden></section>
     <section id="view-results" role="tabpanel" aria-labelledby="tab-results"></section>
     <section id="view-history" role="tabpanel" aria-labelledby="tab-history" hidden></section>
     <section id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden></section>
@@ -221,12 +234,13 @@ async function copyText(text, btn) {
 }
 
 // ---- tabs ------------------------------------------------------------------
-const TABS = ["results", "history", "settings"];
+const TABS = ["setup", "results", "history", "settings"];
 function showTab(name) {
   for (const t of TABS) {
     $("tab-" + t).setAttribute("aria-selected", String(t === name));
     $("view-" + t).hidden = t !== name;
   }
+  if (name === "setup") renderSetup();
   if (name === "history") renderHistory();
   if (name === "settings") renderSettings();
 }
@@ -250,7 +264,7 @@ function sectionText(s, i) {
 
 function issueView(i, s) {
   const kinds = { changed: "Different words", missing: "Missing in ProPresenter", extra: "Extra in ProPresenter" };
-  const where = i.section ? i.section + " · step " + i.position + " of the sequence" : "Start of the song";
+  const where = i.section || "Start of the song";
   const left = i.kind === "extra"
     ? context(i.before, "", i.after, "pco", "nothing here")
     : context(i.before, i.pco, i.after, "pco", "");
@@ -277,10 +291,6 @@ function fixView(i, s) {
     el("details", { class: "correct" }, el("summary", { text: "Show the correct text" }), el("pre", { text })));
 }
 
-function fullLyrics(s) {
-  return s.pco_sections.map((x) => x.name + "\n" + x.lines.join("\n")).join("\n\n");
-}
-
 function songBar(s, run) {
   const msg = el("span", { class: "msg", "aria-live": "polite" });
   const bar = el("div", { class: "songbar" });
@@ -289,10 +299,6 @@ function songBar(s, run) {
       try { await api("/api/focus", { uuid: s.pp_uuid }); msg.className = "msg ok"; msg.textContent = "Opened in ProPresenter"; }
       catch (e) { msg.className = "msg bad"; msg.textContent = e.message; }
     } }));
-  }
-  if (s.pco_sections && s.pco_sections.length) {
-    const full = el("button", { class: "sm", text: "Copy all correct lyrics", onclick: () => copyText(fullLyrics(s), full) });
-    bar.append(full);
   }
   bar.append(el("button", { class: "sm primary", text: "I fixed it, re-check", onclick: () => recheck(run) }), msg);
   return bar;
@@ -343,7 +349,8 @@ function renderRun(r, past) {
   $("sub").textContent = (r.plan ? r.plan + " · " : "") + "checked " + when(r.ran_at);
   if (r.status === "error") {
     root.append(el("div", { class: "banner error", role: "alert" }, el("span", { class: "icon", text: "!" }),
-      el("div", {}, el("strong", { text: "The check couldn't run" }), r.error)));
+      el("div", {}, el("strong", { text: "The check couldn't run" }), r.error),
+      el("button", { text: "Open Setup", onclick: () => showTab("setup") })));
     return;
   }
   const ok = r.status === "ok";
@@ -365,6 +372,12 @@ async function loadLatest() {
   } catch (e) {
     renderRun({ status: "none" }, false);
   }
+  api("/api/propresenter").then((st) => {
+    if (st.state !== "on") {
+      $("view-results").prepend(el("div", { class: "banner past", role: "alert" },
+        el("span", { text: st.message }), el("button", { text: "Fix it", onclick: () => showTab("setup") })));
+    }
+  }).catch(() => {});
 }
 
 // ---- running ---------------------------------------------------------------
@@ -417,12 +430,163 @@ async function renderHistory() {
   });
 }
 
-// ---- settings --------------------------------------------------------------
+// ---- shared controls -------------------------------------------------------
 let flash = "";
+const field = (id, label, input, hint) => el("div", { class: "field" }, el("label", { for: id, text: label }), input, hint ? el("div", { class: "hint", text: hint }) : null);
+
+function ppControls(st, rerender) {
+  const msg = el("div", { class: "msg", style: "margin: 8px 0 0", "aria-live": "polite" });
+  const bar = el("div", { class: "fixbar" });
+  const confirmBox = el("div", { class: "confirm", hidden: true });
+  const action = (btn, fn) => async () => {
+    btn.disabled = true; msg.className = "msg"; msg.textContent = "Working… this can take up to a minute.";
+    try { await fn(); await rerender(); } catch (e) { msg.className = "msg bad"; msg.textContent = e.message; btn.disabled = false; }
+  };
+  const button = (label, fn, cls) => { const b = el("button", { class: cls || "", text: label }); b.addEventListener("click", action(b, fn)); bar.append(b); };
+  if (st.state === "not_running") button("Open ProPresenter with the network on", () => api("/api/propresenter", { action: "enable" }), "primary");
+  else if (st.state === "port_changed") button("Use the new port", () => api("/api/propresenter", { action: "use_port" }), "primary");
+  else if (st.state === "off") {
+    bar.append(el("button", { class: "primary", text: "Turn on the network…", onclick: () => { confirmBox.hidden = !confirmBox.hidden; } }));
+    const restart = el("button", { class: "danger", text: "Restart ProPresenter now" });
+    restart.addEventListener("click", action(restart, () => api("/api/propresenter", { action: "restart" })));
+    confirmBox.append(
+      el("p", {}, el("strong", { text: "The easy way, no restart: " }), "in ProPresenter choose the ProPresenter menu → Settings → Network and tick Enable Network. Then press “Check again”."),
+      el("p", {}, el("strong", { text: "Or let this tool do it: " }), "ProPresenter will close and reopen. Don’t do this while a service is running, because the screens will go blank."),
+      restart);
+  }
+  if (st.state !== "on") button("Check again", async () => {});
+  return el("div", {}, el("p", { text: st.message }), bar, confirmBox, msg);
+}
+
+function credBlock(creds, rerender, prefix) {
+  const saved = creds.app_id && creds.secret;
+  const msg = el("div", { class: "msg", style: "margin: 8px 0 0", "aria-live": "polite" });
+  if (flash) { msg.className = "msg ok"; msg.textContent = flash; flash = ""; }
+  const line = (label, ok) => el("div", { class: "status-line" }, el("strong", { text: (ok ? "✓ " : "✕ ") + label }), el("span", { class: "muted", text: ok ? "saved in your Keychain" : "not saved" }));
+  const appId = el("input", { type: "text", id: prefix + "-appid", autocomplete: "off", spellcheck: "false" });
+  const secret = el("input", { type: "password", id: prefix + "-secret", autocomplete: "off", spellcheck: "false" });
+  const saveBtn = el("button", { class: "primary", text: "Save and test", onclick: async () => {
+    saveBtn.disabled = true; msg.className = "msg"; msg.textContent = "Checking with Planning Center…";
+    try {
+      const r = await api("/api/credentials", { app_id: appId.value, secret: secret.value });
+      appId.value = ""; secret.value = "";
+      flash = "Saved. Planning Center accepted the login" + (r.service_types.length ? ". Services found: " + r.service_types.join(", ") + "." : ".");
+      rerender();
+    } catch (e) { msg.className = "msg bad"; msg.textContent = e.message; saveBtn.disabled = false; }
+  } });
+  const form = el("div", { hidden: saved },
+    field(prefix + "-appid", "Application ID", appId), field(prefix + "-secret", "Secret", secret), saveBtn);
+  let removeBtn;
+  removeBtn = el("button", { class: "danger", text: "Remove saved login", onclick: async () => {
+    if (!removeBtn.dataset.sure) { removeBtn.dataset.sure = "1"; removeBtn.textContent = "Click again to remove"; return; }
+    await api("/api/credentials", { action: "clear" }); rerender();
+  } });
+  const replaceBtn = el("button", { text: "Replace…", onclick: () => { form.hidden = !form.hidden; } });
+  return el("div", {}, line("Application ID", creds.app_id), line("Secret", creds.secret),
+    saved ? el("div", { class: "fixbar" }, replaceBtn, removeBtn) : null, form, msg);
+}
+
+async function changeAgent(action, msg, rerender) {
+  try { await api("/api/agent", { action }); rerender(); }
+  catch (e) { msg.className = "msg bad"; msg.textContent = e.message; }
+}
+
+async function startCheck(date) {
+  $("run").disabled = true;
+  try { await api("/api/run", { date }); } catch (e) { /* already running is fine */ }
+  viewing = "latest";
+  showTab("results");
+  poll();
+}
+
+// ---- setup -----------------------------------------------------------------
+function markSetup(s) {
+  const incomplete = !s.steps.slice(0, 4).every((x) => x.done);
+  $("tab-setup").textContent = incomplete ? "Setup ●" : "Setup";
+}
+
+const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener noreferrer", text });
+
+function stepCard(n, title, step, ...kids) {
+  return el("div", { class: "panel" },
+    el("div", { class: "step-head" },
+      el("span", { class: "num" + (step.done ? " done" : ""), text: step.done ? "✓" : String(n) }),
+      el("h2", { text: title }),
+      el("span", { class: "pill " + (step.done ? "ok" : "warn"), text: step.done ? "Done" : "To do" })),
+    el("p", { class: "muted small", text: step.detail }),
+    kids);
+}
+
+async function renderSetup() {
+  const root = $("view-setup");
+  if (!root.children.length) root.append(el("p", { class: "muted", text: "Checking your setup…" }));
+  const [s, pp, creds, agent] = await Promise.all([api("/api/setup"), api("/api/propresenter"), api("/api/credentials"), api("/api/agent")]);
+  markSetup(s);
+  const by = Object.fromEntries(s.steps.map((x) => [x.id, x]));
+  root.replaceChildren(el("p", { class: "muted", text: "Do these in order. Each step ticks itself off as soon as it’s done, and you can come back any time." }));
+
+  root.append(stepCard(1, "Turn on ProPresenter’s network", by.network,
+    el("p", { text: "This tool reads your songs from ProPresenter over your Mac’s own network connection. Nothing leaves your computer." }),
+    el("ol", { class: "how" },
+      el("li", { text: "Open ProPresenter." }),
+      el("li", { text: "In the menu bar choose ProPresenter → Settings → Network." }),
+      el("li", { text: "Tick Enable Network." })),
+    ppControls(pp, renderSetup)));
+
+  root.append(stepCard(2, "Connect Planning Center", by.login,
+    el("ol", { class: "how" },
+      el("li", {}, "Open ", link("https://api.planningcenteronline.com/oauth/applications", "api.planningcenteronline.com/oauth/applications"), " and sign in to Planning Center."),
+      el("li", { text: "Scroll to Personal Access Tokens and click New Personal Access Token." }),
+      el("li", { text: "Name it anything (for example “Lyrics Check”) and create it." }),
+      el("li", { text: "Copy the Application ID and the Secret. The Secret is only shown once, so keep that page open until you’ve pasted it here." }),
+      el("li", { text: "Paste both below. They’re checked with Planning Center, then kept in your Mac’s Keychain." })),
+    credBlock(creds, renderSetup, "setup")));
+
+  const pick = el("select", { id: "setup-service", disabled: !s.service_types.length });
+  pick.append(el("option", { value: "", text: s.service_types.length ? "Choose a service…" : "Finish step 2 first" }));
+  s.service_types.forEach((n) => pick.append(el("option", { value: n, text: n, selected: n === by.service.name })));
+  const svcMsg = el("span", { class: "msg", "aria-live": "polite" });
+  root.append(stepCard(3, "Choose your service", by.service,
+    el("p", { text: "In Planning Center Services, your plans are grouped by service (for example “Sunday Worship”). Pick the one this tool should check." }),
+    field("setup-service", "Service", pick),
+    el("button", { class: "primary", text: "Save", onclick: async () => {
+      if (!pick.value) return;
+      try { await api("/api/config", { service_type_name: pick.value }); renderSetup(); }
+      catch (e) { svcMsg.className = "msg bad"; svcMsg.textContent = e.message; }
+    } }), svcMsg));
+
+  root.append(stepCard(4, "Get the plan into ProPresenter", by.plan,
+    el("p", { text: "Use ProPresenter’s own Planning Center connection. This tool then checks what ProPresenter pulled in." }),
+    el("ol", { class: "how" },
+      el("li", { text: "In ProPresenter choose ProPresenter → Settings → Services. Under Planning Center Online click Log In, sign in, and click Allow." }),
+      el("li", { text: "In the playlist list click the + button and choose Planning Center Service." }),
+      el("li", { text: "Pick your service and the plan you want (press Refresh if it’s missing), then click Select." }),
+      el("li", { text: "For each song choose Import and Link, or Link to use a song that’s already in your library." })),
+    el("p", { class: "muted small", text: "Menu names can differ slightly between ProPresenter versions." }),
+    el("button", { text: "Check again", onclick: renderSetup })));
+
+  root.append(stepCard(5, "Run the first check", by.check,
+    el("p", { text: "This compares every song in the plan with Planning Center." }),
+    el("div", { class: "fixbar" },
+      el("button", { class: "primary", text: "Run the check", onclick: () => startCheck() }),
+      by.check.done ? el("button", { text: "See results", onclick: () => showTab("results") }) : null)));
+
+  const jobMsg = el("span", { class: "msg", "aria-live": "polite" });
+  root.append(stepCard(6, "Run it automatically", by.job,
+    el("p", { text: "When this Mac starts, the check runs by itself. If everything matches you get a notification. If something is different, this page opens." }),
+    agent.installed
+      ? el("button", { class: "danger", text: "Turn off", onclick: () => changeAgent("remove", jobMsg, renderSetup) })
+      : el("button", { class: "primary", text: "Turn on", onclick: () => changeAgent("install", jobMsg, renderSetup) }),
+    jobMsg));
+}
+
+// ---- settings --------------------------------------------------------------
 async function renderSettings() {
   const root = $("view-settings");
-  const [cfg, creds, agent] = await Promise.all([api("/api/config"), api("/api/credentials"), api("/api/agent")]);
+  const [cfg, creds, agent, pp] = await Promise.all([api("/api/config"), api("/api/credentials"), api("/api/agent"), api("/api/propresenter")]);
   root.replaceChildren();
+
+  root.append(el("div", { class: "panel" }, el("h2", { text: "ProPresenter network" }), ppControls(pp, renderSettings)));
 
   const msg = el("span", { class: "msg", "aria-live": "polite" });
   const f = {
@@ -432,12 +596,10 @@ async function renderSettings() {
     notify: el("input", { type: "checkbox", id: "f-notify", checked: !!cfg.notify }),
     launch: el("input", { type: "checkbox", id: "f-launch", checked: !!cfg.launch_propresenter }),
   };
-  const field = (id, label, input, hint) => el("div", { class: "field" }, el("label", { for: id, text: label }), input, hint ? el("div", { class: "hint", text: hint }) : null);
-
   root.append(el("div", { class: "panel" },
     el("h2", { text: "Connections" }),
-    field("f-name", "Planning Center service type", f.name, "The name exactly as it appears in Planning Center Services, e.g. Worship Service."),
-    field("f-url", "ProPresenter address", f.url, "Turn on Settings → Network in ProPresenter and use its port, e.g. http://localhost:1025."),
+    field("f-name", "Planning Center service", f.name, "The name exactly as it appears in Planning Center Services, e.g. Worship Service."),
+    field("f-url", "ProPresenter address", f.url, "Usually http://localhost: followed by the port shown in ProPresenter’s Settings → Network."),
     field("f-wait", "Wait up to (minutes)", f.wait, "When the computer starts, wait this long for the network, ProPresenter, and the playlist to appear."),
     el("div", { class: "check" }, f.notify, el("label", { for: "f-notify", text: "Show a notification with the result" })),
     el("div", { class: "check" }, f.launch, el("label", { for: "f-launch", text: "Open ProPresenter automatically if it isn’t running" })),
@@ -462,60 +624,33 @@ async function renderSettings() {
     } catch (e) { results.replaceChildren(el("span", { class: "msg bad", text: e.message })); }
     testBtn.disabled = false;
   } });
-  const credLine = (label, ok) => el("div", { class: "status-line" }, el("strong", { text: (ok ? "✓ " : "✕ ") + label }), el("span", { class: "muted", text: ok ? "saved in your Keychain" : "not saved" }));
-  const saved = creds.app_id && creds.secret;
-  const credMsg = el("div", { class: "msg", style: "margin: 8px 0 0", "aria-live": "polite" });
-  if (flash) { credMsg.className = "msg ok"; credMsg.textContent = flash; flash = ""; }
-  const appId = el("input", { type: "text", id: "f-appid", autocomplete: "off", spellcheck: "false" });
-  const secret = el("input", { type: "password", id: "f-secret", autocomplete: "off", spellcheck: "false" });
-  const saveBtn = el("button", { class: "primary", text: "Save and test", onclick: async () => {
-    saveBtn.disabled = true; credMsg.className = "msg"; credMsg.textContent = "Checking with Planning Center…";
-    try {
-      const r = await api("/api/credentials", { app_id: appId.value, secret: secret.value });
-      appId.value = ""; secret.value = "";
-      flash = "Saved. Planning Center accepted the login" + (r.service_types.length ? ". Service types found: " + r.service_types.join(", ") + "." : ".");
-      renderSettings();
-    } catch (e) { credMsg.className = "msg bad"; credMsg.textContent = e.message; saveBtn.disabled = false; }
-  } });
-  const form = el("div", { hidden: saved },
-    el("p", { class: "muted small", text: "Create a Personal Access Token at api.planningcenteronline.com/oauth/applications, then paste its two values here. They are checked with Planning Center first, then stored in your Mac’s Keychain, not in a file. This page never shows the Secret again." }),
-    field("f-appid", "Application ID", appId),
-    field("f-secret", "Secret", secret),
-    saveBtn);
-  let removeBtn;
-  removeBtn = el("button", { class: "danger", text: "Remove saved login", onclick: async () => {
-    if (!removeBtn.dataset.sure) { removeBtn.dataset.sure = "1"; removeBtn.textContent = "Click again to remove"; return; }
-    await api("/api/credentials", { action: "clear" }); renderSettings();
-  } });
-  const replaceBtn = el("button", { text: "Replace…", onclick: () => { form.hidden = !form.hidden; } });
   root.append(el("div", { class: "panel" },
-    el("h2", { text: "Planning Center login" }),
-    credLine("Application ID", creds.app_id), credLine("Secret", creds.secret),
-    saved ? el("div", { class: "fixbar" }, replaceBtn, removeBtn) : null,
-    form, credMsg,
+    el("h2", { text: "Planning Center login" }), credBlock(creds, renderSettings, "settings"),
     el("div", { class: "fixbar" }, testBtn), results));
 
   const agentMsg = el("span", { class: "msg", "aria-live": "polite" });
-  const agentLine = el("p", { text: agent.loaded ? "✓ Installed. The check runs automatically each time you log in." : agent.installed ? "Installed but not running. Try removing and installing it again." : "Not installed. The check only runs when you press the button here." });
   root.append(el("div", { class: "panel" },
-    el("h2", { text: "Run at startup" }), agentLine,
-    el("p", { class: "muted small", text: "Installing also starts a check right away. Log file: " + agent.log }),
+    el("h2", { text: "Run at startup" }),
+    el("p", { text: agent.loaded ? "✓ On. The check runs automatically each time this Mac starts." : agent.installed ? "Installed but not running. Try turning it off and on again." : "Off. The check only runs when you press the button here." }),
+    el("p", { class: "muted small", text: "Turning it on also starts a check right away. Log file: " + agent.log }),
     agent.installed
-      ? el("button", { class: "danger", text: "Remove", onclick: () => changeAgent("remove", agentMsg) })
-      : el("button", { class: "primary", text: "Install", onclick: () => changeAgent("install", agentMsg) }),
+      ? el("button", { class: "danger", text: "Turn off", onclick: () => changeAgent("remove", agentMsg, renderSettings) })
+      : el("button", { class: "primary", text: "Turn on", onclick: () => changeAgent("install", agentMsg, renderSettings) }),
     agentMsg));
 }
 
-async function changeAgent(action, msg) {
-  try { await api("/api/agent", { action }); renderSettings(); if (action === "install") poll(); }
-  catch (e) { msg.className = "msg bad"; msg.textContent = e.message; }
-}
-
 // ---- start -----------------------------------------------------------------
-const fromHash = location.hash.slice(1);
-if (TABS.includes(fromHash)) showTab(fromHash);
-loadLatest();
-poll();
+(async function init() {
+  loadLatest();
+  poll();
+  const fromHash = location.hash.slice(1);
+  if (TABS.includes(fromHash)) { showTab(fromHash); return; }
+  try {
+    const s = await api("/api/setup");
+    markSetup(s);
+    showTab(s.steps.slice(0, 4).every((x) => x.done) ? "results" : "setup");
+  } catch (e) { showTab("results"); }
+})();
 </script>
 </body>
 </html>

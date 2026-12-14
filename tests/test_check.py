@@ -129,5 +129,40 @@ class Comparing(unittest.TestCase):
         self.assertEqual(check.compare(pco, pp)[0], [])
 
 
+
+class ProPresenterStatus(unittest.TestCase):
+    URL = "http://localhost:1025"
+
+    def status(self, up=(), running=True, enabled=True, port=1025):
+        return check.propresenter_status(
+            self.URL,
+            probe=lambda u: u in up,
+            running=lambda: running,
+            prefs=lambda: {"enabled": enabled, "port": port},
+        )
+
+    def test_on(self):
+        self.assertEqual(self.status(up=[self.URL])["state"], "on")
+
+    def test_not_running(self):
+        self.assertEqual(self.status(running=False)["state"], "not_running")
+
+    def test_running_with_network_off(self):
+        st = self.status(enabled=False)
+        self.assertEqual(st["state"], "off")
+        self.assertIn("Enable Network", st["message"])
+
+    def test_port_changed_is_detected_and_offered(self):
+        st = self.status(up=["http://localhost:1026"], port=1026)
+        self.assertEqual((st["state"], st["alt_url"]), ("port_changed", "http://localhost:1026"))
+
+    def test_enabled_but_silent(self):
+        self.assertEqual(self.status()["state"], "not_answering")
+
+    def test_remote_url_is_not_diagnosed_from_local_settings(self):
+        st = check.propresenter_status("http://studio-mac.local:1025", probe=lambda u: False)
+        self.assertEqual(st["state"], "unreachable")
+
+
 if __name__ == "__main__":
     unittest.main()

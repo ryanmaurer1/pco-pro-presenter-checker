@@ -123,6 +123,8 @@ class PCO:
     def sid(self):
         if not self._sid:
             name = CONFIG.get("service_type_name")
+            if not name:
+                raise CannotRun("Choose your Planning Center service in the Setup tab of the status page")
             types = self.get("service_types")["data"]
             hits = [t for t in types if t["attributes"]["name"].casefold() == (name or "").casefold()]
             if not hits:
@@ -214,12 +216,78 @@ def expected_sections(arr):
 
 # --- ProPresenter ------------------------------------------------------------
 
+PP_DOMAIN = "com.renewedvision.propresenter"
+LOCAL_URL = re.compile(r"^(https?://(?:localhost|127\.0\.0\.1)):(\d+)$")
+
+
+def prefs_network():
+    """ProPresenter's own network settings, from its macOS preferences."""
+    def read(key):
+        r = subprocess.run(["defaults", "read", PP_DOMAIN, key], capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else None
+    enabled, port = read("networkEnabled"), read("networkPort")
+    return {"enabled": None if enabled is None else enabled == "1",
+            "port": int(port) if port and port.isdigit() and int(port) > 0 else None}
+
+
+def is_running():
+    return subprocess.run(["pgrep", "-f", "/ProPresenter.app/Contents/MacOS/ProPresenter$"],
+                          capture_output=True).returncode == 0
+
+
+def answers(url, timeout=2):
+    try:
+        http_json(url + "/version", timeout=timeout)
+        return True
+    except Exception:  # anything at all means "not answering"
+        return False
+
+
+def propresenter_status(url=None, probe=answers, running=is_running, prefs=prefs_network):
+    """Why can or can't we talk to ProPresenter? state is one of:
+    on, port_changed, not_running, off, not_answering, unreachable."""
+    url = url or CONFIG["propresenter_url"]
+    m = LOCAL_URL.match(url)
+    if probe(url):
+        return {"state": "on", "url": url, "message": "ProPresenter's network is on (%s)." % url}
+    if not m:
+        return {"state": "unreachable", "url": url, "message": "Can't reach ProPresenter at %s." % url}
+    pref, run = prefs(), running()
+    out = {"url": url, "running": run, "pref_enabled": pref["enabled"], "pref_port": pref["port"]}
+    if pref["port"] and str(pref["port"]) != m.group(2):
+        alt = "%s:%d" % (m.group(1), pref["port"])
+        if probe(alt):
+            return dict(out, state="port_changed", alt_url=alt, message=(
+                "ProPresenter is now using port %d, but this tool is set to port %s." % (pref["port"], m.group(2))))
+    if not run:
+        return dict(out, state="not_running", message="ProPresenter isn't running.")
+    if pref["enabled"] is False:
+        return dict(out, state="off", message=(
+            "ProPresenter is running but its network setting is off. Turn it on in ProPresenter: "
+            "Settings > Network > Enable Network."))
+    return dict(out, state="not_answering", message=(
+        "ProPresenter is running but isn't answering at %s. It may still be starting, or the port may be wrong." % url))
+
 class ProPresenter:
     def __init__(self):
         self.base = CONFIG["propresenter_url"]
 
     def get(self, path):
-        return retry(lambda: http_json(self.base + path, timeout=10), "ProPresenter", CONFIG["wait_minutes"])
+        def attempt():
+            try:
+                return http_json(self.base + path, timeout=10)
+            except (urllib.error.URLError, OSError):
+                st = propresenter_status(self.base)  # ProPresenter may have picked a new port
+                if st["state"] == "port_changed":
+                    log("ProPresenter moved to %s" % st["alt_url"])
+                    self.base = st["alt_url"]
+                    return http_json(self.base + path, timeout=10)
+                raise
+        try:
+            return retry(attempt, "ProPresenter", CONFIG["wait_minutes"])
+        except CannotRun as e:
+            st = propresenter_status(self.base)
+            raise CannotRun(st["message"] if st["state"] != "on" else str(e))
 
     def playlist(self, name):
         def find(nodes):
@@ -487,11 +555,8 @@ def save_result(r):
 
 def test_connections():
     out = {}
-    try:
-        v = http_json(CONFIG["propresenter_url"] + "/version", timeout=5)
-        out["propresenter"] = {"ok": True, "detail": v.get("host_description", "ProPresenter")}
-    except Exception as e:  # any failure just means "not reachable"
-        out["propresenter"] = {"ok": False, "detail": str(getattr(e, "reason", e))}
+    st = propresenter_status()
+    out["propresenter"] = {"ok": st["state"] == "on", "detail": st["message"], "state": st["state"]}
     try:
         pco = PCO()
         pco.get("service_types")
@@ -528,8 +593,6 @@ def main():
     ap.add_argument("--test-connections", action="store_true",
                     help="print JSON saying whether ProPresenter and Planning Center are reachable")
     args = ap.parse_args()
-    if not os.path.exists(CONFIG_PATH):
-        sys.exit("config.json not found; run ./install.sh first (or copy config.example.json)")
     if args.no_notify:
         CONFIG["notify"] = False
     if args.wait_minutes is not None:
