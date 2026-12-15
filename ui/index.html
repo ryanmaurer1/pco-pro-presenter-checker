@@ -48,6 +48,9 @@
   .small { font-size: 13px; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
   .actions label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 2px; }
+  .datepick { display: flex; gap: 6px; align-items: center; }
+  .datepick input[type=date] { width: auto; }
+  .datepick button { padding: 6px 10px; }
 
   button, input[type=text], input[type=password], input[type=number], input[type=date] {
     font: inherit; color: inherit;
@@ -87,7 +90,6 @@
   .banner.ok { background: var(--ok-bg); color: var(--ok); }
   .banner.bad, .banner.error { background: var(--bad-bg); color: var(--bad); }
   .banner.none { background: var(--surface); border-color: var(--line); color: var(--muted); }
-  .banner.past { background: var(--warn-bg); color: var(--warn); justify-content: space-between; }
 
   .progress { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 14px; }
   .progress pre { margin: 8px 0 0; white-space: pre-wrap; font-size: 12px; max-height: 150px; overflow: auto; }
@@ -186,6 +188,9 @@
       <div id="sub" class="muted small">Loading…</div>
     </div>
     <div class="actions">
+      <label for="date">Which plan
+        <span class="datepick"><input type="date" id="date" title="Leave blank to check the next plan in Planning Center"><button id="date-clear" class="small" hidden>Next plan</button></span>
+      </label>
       <button id="cancel" hidden>Cancel</button>
       <button id="run" class="primary big">Check again</button>
     </div>
@@ -193,8 +198,7 @@
 
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button role="tab" id="tab-setup" aria-selected="false" aria-controls="view-setup" hidden>Setup</button>
-    <button role="tab" id="tab-results" aria-selected="true" aria-controls="view-results">This week</button>
-    <button role="tab" id="tab-history" aria-selected="false" aria-controls="view-history">Past checks</button>
+    <button role="tab" id="tab-results" aria-selected="true" aria-controls="view-results">Results</button>
     <button role="tab" id="tab-settings" aria-selected="false" aria-controls="view-settings">Settings</button>
   </nav>
 
@@ -203,7 +207,6 @@
   <main>
     <section id="view-setup" role="tabpanel" aria-labelledby="tab-setup" hidden></section>
     <section id="view-results" role="tabpanel" aria-labelledby="tab-results"></section>
-    <section id="view-history" role="tabpanel" aria-labelledby="tab-history" hidden></section>
     <section id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden></section>
   </main>
 </div>
@@ -279,7 +282,7 @@ function setRunBusy(on) {
 }
 
 // ---- tabs ------------------------------------------------------------------
-const TABS = ["setup", "results", "history", "settings"];
+const TABS = ["setup", "results", "settings"];
 let setupComplete = true;
 function showTab(name) {
   for (const t of TABS) {
@@ -288,13 +291,11 @@ function showTab(name) {
   }
   $("tab-setup").hidden = setupComplete && name !== "setup";
   if (name === "setup") renderSetup();
-  if (name === "history") renderHistory();
   if (name === "settings") renderSettings();
 }
 for (const t of TABS) $("tab-" + t).addEventListener("click", () => showTab(t));
 
 // ---- results ---------------------------------------------------------------
-let viewing = "latest";
 const wordCount = (t) => (t ? t.split(" ").length : 0);
 const clip = (t, n) => { const w = (t || "").split(" "); return w.length > n ? w.slice(0, n).join(" ") + " …" : (t || ""); };
 const quote = (t) => "“" + t + "”";
@@ -323,7 +324,6 @@ function recheck(run, btn) {
   setRunBusy(true);
   if (btn && !btn.classList.contains("busy")) busy(btn, "Checking…");
   api("/api/run", { date: run.target_date }).catch(() => {});
-  viewing = "latest";
   showTab("results");
   poll();
 }
@@ -371,7 +371,7 @@ function freshSteps() {
 function whatToDo(s) {
   if (s.status === "notfound") {
     return el("div", { class: "todo" }, el("h3", { text: "This song isn’t in ProPresenter’s playlist" }),
-      el("p", { text: "Bring this week’s plan into ProPresenter again, or link this song in the playlist. Then press “Check again”." }));
+      el("p", { text: "Bring the plan into ProPresenter again, or link this song in the playlist. Then press “Check again”." }));
   }
   if (s.suggested_groups) {
     const renames = [];
@@ -460,29 +460,24 @@ function goodSongs(songs, run) {
       ignoredView(s, run)))));
 }
 
-function renderRun(r, past) {
+function renderRun(r) {
   const root = $("view-results");
   root.replaceChildren();
-  if (past) {
-    root.append(el("div", { class: "banner past" },
-      el("span", { text: "You’re looking at an older check from " + when(r.ran_at) + "." }),
-      el("button", { text: "Back to this week", onclick: () => { viewing = "latest"; loadLatest(); } })));
-  }
   if (r.status === "none") {
     $("sub").textContent = "";
     root.append(el("div", { class: "banner none" }, el("span", { class: "icon", text: "•" }),
-      el("div", {}, el("strong", { text: "Nothing has been checked yet" }), "Press “Check again” to compare this week’s songs with Planning Center.")));
+      el("div", {}, el("strong", { text: "Nothing has been checked yet" }), "Press “Check again” to compare the next plan’s songs with Planning Center.")));
     return;
   }
   $("sub").textContent = (r.plan_day || r.plan ? (r.plan_day || r.plan) + " · " : "") + "checked " + when(r.ran_at);
   if (r.status === "error" && r.error_code === "no_playlist") {
     const which = r.plan_day || r.plan;
     root.append(el("div", { class: "panel", role: "alert" },
-      el("h2", { text: which ? "The plan for " + which + " isn’t in ProPresenter yet" : "This week’s plan isn’t in ProPresenter yet" }),
+      el("h2", { text: which ? "The plan for " + which + " isn’t in ProPresenter yet" : "The plan isn’t in ProPresenter yet" }),
       el("p", { text: "Bring it in from Planning Center, then press “Check again”. It takes about a minute." }),
       el("ol", { class: "how" },
         el("li", { text: "In ProPresenter, click the + next to the library and choose Planning Center Service." }),
-        el("li", { text: "Pick your service and the plan for " + (which || "this week") + " (press Refresh if it’s missing), then click Select." }),
+        el("li", { text: "Pick your service and the plan for " + (which || "the next service") + " (press Refresh if it’s missing), then click Select." }),
         el("li", { text: "For any song that didn’t link by itself, click it, choose Link, and pick the song from your library." })),
       el("p", { class: "muted small", text: "If ProPresenter asks you to log in to Planning Center, do that and click Allow." }),
       el("button", { class: "primary", text: "Check again", onclick: (e) => { busy(e.currentTarget, "Checking…"); $("run").click(); } })));
@@ -516,10 +511,9 @@ function renderRun(r, past) {
 
 async function loadLatest() {
   try {
-    const r = await api("/api/runs/" + viewing);
-    renderRun(r, viewing !== "latest");
+    renderRun(await api("/api/runs/latest"));
   } catch (e) {
-    renderRun({ status: "none" }, false);
+    renderRun({ status: "none" });
   }
   api("/api/propresenter").then((st) => {
     if (st.state !== "on") {
@@ -548,7 +542,6 @@ async function poll() {
     }
     box.hidden = true;
     if (s.finished) {
-      viewing = "latest";
       await loadLatest();
       // the first successful check is what finishes first-time setup
       if (!setupComplete) api("/api/setup").then(markSetup).catch(() => {});
@@ -560,29 +553,14 @@ async function poll() {
 
 $("run").addEventListener("click", async () => {
   setRunBusy(true);
-  try { await api("/api/run", {}); } catch (e) { /* already running is fine */ }
-  viewing = "latest";
+  try { await api("/api/run", { date: $("date").value }); } catch (e) { /* already running is fine */ }
   showTab("results");
   poll();
 });
+// Blank means "the next plan in Planning Center"; a date picks the first plan on or after it.
+$("date").addEventListener("input", () => { $("date-clear").hidden = !$("date").value; });
+$("date-clear").addEventListener("click", () => { $("date").value = ""; $("date-clear").hidden = true; $("run").click(); });
 $("cancel").addEventListener("click", () => api("/api/cancel", {}));
-
-// ---- history ---------------------------------------------------------------
-async function renderHistory() {
-  const root = $("view-history");
-  root.replaceChildren(el("p", { class: "muted", text: "Loading…" }));
-  const runs = await api("/api/runs");
-  root.replaceChildren();
-  if (!runs.length) { root.append(el("p", { class: "muted", text: "No past checks yet." })); return; }
-  runs.forEach((r) => {
-    const label = r.status === "error" ? el("span", { class: "pill warn", text: "Couldn't run" })
-      : r.status === "ok" ? el("span", { class: "pill ok", text: "✓ Ready" })
-      : el("span", { class: "pill bad", text: "✕ " + r.failed + " of " + r.checked + " need fixing" });
-    root.append(el("button", { class: "row", onclick: () => { viewing = r.id; showTab("results"); loadLatest(); } },
-      el("span", {}, el("strong", { text: r.plan || "No plan" }), el("span", { class: "muted small", text: "  ·  " + when(r.ran_at) })),
-      label));
-  });
-}
 
 // ---- shared controls -------------------------------------------------------
 let flash = "";
@@ -651,7 +629,6 @@ async function changeAgent(action, msg, rerender, btn) {
 async function startCheck(date) {
   setRunBusy(true);
   try { await api("/api/run", { date }); } catch (e) { /* already running is fine */ }
-  viewing = "latest";
   showTab("results");
   poll();
 }
@@ -715,7 +692,7 @@ async function renderSetup() {
       catch (e) { svcMsg.className = "msg bad"; svcMsg.textContent = e.message; idle(); }
     } }), svcMsg));
 
-  root.append(stepCard(4, "Bring this week’s plan into ProPresenter (every week)", by.plan,
+  root.append(stepCard(4, "Bring the plan into ProPresenter (before each service)", by.plan,
     el("p", { text: "Use ProPresenter’s own Planning Center connection. It links each song in the plan to a song in ProPresenter. This tool then checks that those songs match Planning Center’s lyrics and order." }),
     el("ol", { class: "how" },
       el("li", { text: "In ProPresenter open Settings and find the Planning Center login (under Services, or Integrations in newer versions; if you don’t see it, turn on “Show House of Worship Integrations” in Settings → General). Click Log In, sign in, and click Allow." }),
@@ -800,14 +777,10 @@ async function renderSettings() {
       : el("button", { class: "primary", text: "Turn on", onclick: (e) => changeAgent("install", agentMsg, renderSettings, e.currentTarget) }),
     agentMsg));
 
-  const date = el("input", { type: "date", id: "adv-date" });
   root.append(el("div", { class: "panel" },
     el("h2", { text: "For whoever sets this up" }),
     el("div", { class: "fixbar" },
-      el("button", { text: "Open the setup guide", onclick: () => showTab("setup") })),
-    el("div", { style: "margin-top:14px" },
-      field("adv-date", "Check a different week", date, "Pick the date of a plan. Normally this isn’t needed: it checks this week’s plan by itself.")),
-    el("button", { text: "Check that week", onclick: () => { if (date.value) startCheck(date.value); } })));
+      el("button", { text: "Open the setup guide", onclick: () => showTab("setup") }))));
 }
 
 // ---- start -----------------------------------------------------------------

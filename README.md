@@ -47,7 +47,7 @@ They're checked with Planning Center first, then kept in your Mac's Keychain (th
 ### 3. Choose your service
 Pick the service your plans live under (for example "Sunday Worship").
 
-### 4. In ProPresenter: bring in the plan (you'll repeat this each week)
+### 4. In ProPresenter: bring in the plan (you'll repeat this before each service)
 1. In ProPresenter's Settings, log in to **Planning Center** (look under *Services*, or *Integrations* in newer versions) and click **Allow**.
 2. Click the **+** next to the library and choose **Planning Center Service**.
 3. Pick your service and the plan, then **Select**. It appears as a playlist named after the date.
@@ -61,9 +61,9 @@ Turn on **Run it automatically**. From then on, the check runs by itself every t
 
 ---
 
-## Every Sunday
+## Before each service
 
-1. Turn on the computer and sign in. (Make sure the week's plan has been brought into ProPresenter as in step 4, and ProPresenter is open.)
+1. Turn on the computer and sign in. (Make sure the plan has been brought into ProPresenter as in step 4, and ProPresenter is open.)
 2. The results page opens by itself (you'll also get a notification if your Mac allows them).
 3. Fix anything it flags, press **I fixed it, check again**, and you're done.
 
@@ -89,6 +89,8 @@ The buttons:
 - **Copy correct text** copies Planning Center's wording so you can paste it in.
 - **ProPresenter is right** keeps ProPresenter's version and stops flagging it. You can undo it under *kept as ProPresenter's version*. If the words ever change, it's flagged again.
 - **I fixed it, check again** re-checks so you can see the song turn green.
+
+**Which plan does it check?** The next upcoming plan in Planning Center, whatever day it's on (a Thursday Christmas Eve plan counts too). The page names it at the top, for example *Thursday, December 24*. To check a different plan, pick its date in **Which plan** next to **Check again**, then press **Check again**. Press **Next plan** to go back.
 
 Planning Center is the master copy. If you decide ProPresenter is the one that's right, press **ProPresenter is right**.
 

@@ -68,9 +68,11 @@ Opens a page in your browser (it only listens on this computer) with:
   nothing goes on screen), **Copy correct text** for each difference (the
   original Planning Center wording and line breaks), **Copy all correct lyrics**,
   and **I fixed it, re-check**.
-- **Run check now:** re-check after you fix something in ProPresenter, optionally
-  for a specific plan date.
-- **History:** the last 60 checks.
+- **Check again:** re-check after you fix something in ProPresenter. The
+  *Which plan* date next to it is blank by default, meaning the next upcoming
+  plan in Planning Center (any day of the week); pick a date to check the first
+  plan on or after it. Past runs are still saved in `runs/` (last 60) but the
+  page only shows the latest.
 - **Settings:** service type, ProPresenter address, wait time, notifications;
   a "Test connections" button; the Planning Center login (paste the Application
   ID and Secret, replace or remove them); and install/remove for the login job.
@@ -98,7 +100,7 @@ running as you. You can also set the login in Terminal:
    also opens the status page.
 
 If it can't run (no network, ProPresenter closed, wrong login) you get a
-notification saying why, and the reason is recorded in History.
+notification saying why, and the reason is shown on the page.
 
 ## Run it by hand
 
