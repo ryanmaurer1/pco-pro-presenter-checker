@@ -21,7 +21,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = {"propresenter_url": "http://localhost:1025", "wait_minutes": 15, "notify": True,
-            "launch_propresenter": False, "ui_port": 8765}
+            "launch_propresenter": False, "ui_port": 8765, "setup_done": False}
 CONFIG_PATH = os.path.join(HERE, "config.json")
 CONFIG = dict(DEFAULTS)
 if os.path.exists(CONFIG_PATH):
@@ -50,7 +50,9 @@ def log(msg):
 
 
 class CannotRun(Exception):
-    pass
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code  # lets the page show the right help for the right problem
 
 
 # --- credentials / http ------------------------------------------------------
@@ -305,7 +307,7 @@ class ProPresenter:
             if uuid:
                 return self.get("/v1/playlist/" + uuid)
             if time.time() >= deadline:
-                raise CannotRun("ProPresenter has no playlist named '%s'" % name)
+                raise CannotRun("ProPresenter doesn't have this week's plan (%s) yet." % name, code="no_playlist")
             log("waiting for playlist '%s' to be pulled from Planning Center" % name)
             time.sleep(15)
 
@@ -608,8 +610,8 @@ def run(target):
     }
 
 
-def error_result(target, message):
-    return {"version": 1, "ran_at": now_iso(), "target_date": target.isoformat(), "plan": None,
+def error_result(target, message, code=None):
+    return {"version": 1, "error_code": code, "ran_at": now_iso(), "target_date": target.isoformat(), "plan": None,
             "plan_id": None, "status": "error", "checked": 0, "failed": 0, "songs": [],
             "unmatched": [], "error": message}
 
@@ -712,7 +714,7 @@ def main():
         result = run(target)
     except CannotRun as e:
         log("could not run: %s" % e)
-        save_result(error_result(target, str(e)))
+        save_result(error_result(target, str(e), getattr(e, "code", None)))
         notify("Lyrics check could not run", str(e))
         if args.auto:
             open_ui()

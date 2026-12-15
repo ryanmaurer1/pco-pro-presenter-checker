@@ -30,7 +30,7 @@ A page opens in your web browser. That's the app.
 
 ## First-time setup
 
-The page opens on a **Setup** tab with six steps. Each one ticks itself off when it's done, so you can leave and come back. Here is what you'll do.
+The first time, the page opens on a **Setup** tab with six steps. Each one ticks itself off when it's done and then folds away, so you can leave and come back. **You only do this once.** After your first check, the app remembers and opens straight to the results every time. Here is what you'll do.
 
 ### 1. In ProPresenter: turn on the network
 Open ProPresenter, then the menu **ProPresenter → Settings → Network**, and tick **Enable Network**. (The app can also open ProPresenter for you with this turned on if it's closed.)
@@ -47,7 +47,7 @@ They're checked with Planning Center first, then kept in your Mac's Keychain (th
 ### 3. Choose your service
 Pick the service your plans live under (for example "Sunday Worship").
 
-### 4. In ProPresenter: bring in the plan
+### 4. In ProPresenter: bring in the plan (you'll repeat this each week)
 1. In ProPresenter's Settings, log in to **Planning Center** (look under *Services*, or *Integrations* in newer versions) and click **Allow**.
 2. Click the **+** next to the library and choose **Planning Center Service**.
 3. Pick your service and the plan, then **Select**. It appears as a playlist named after the date.

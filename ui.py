@@ -70,6 +70,11 @@ def save_config(update):
         elif not isinstance(value, bool):
             return cfg, "%s must be on or off" % key
         cfg[key] = value
+    write_config(cfg)
+    return cfg, None
+
+
+def write_config(cfg):
     tmp = CONFIG_PATH + ".tmp"
     with open(tmp, "w") as f:
         json.dump(cfg, f, indent=2)
@@ -77,7 +82,21 @@ def save_config(update):
     os.replace(tmp, CONFIG_PATH)
     CONFIG.clear()
     CONFIG.update(cfg)
-    return cfg, None
+
+
+def public_config(cfg):
+    out = {k: cfg.get(k) for k in EDITABLE}
+    out["setup_done"] = bool(cfg.get("setup_done"))
+    return out
+
+
+def mark_setup_done():
+    """First-time setup happens once. When the connections work and a first check has
+    run, remember it so the page never sends anyone back to Setup."""
+    cfg = read_config()
+    if not cfg.get("setup_done"):
+        cfg["setup_done"] = True
+        write_config(cfg)
 
 
 # --- running the check -------------------------------------------------------
@@ -205,7 +224,12 @@ class quick:
 
 
 def pp_status():
-    return check.propresenter_status(url=read_config()["propresenter_url"])
+    st = check.propresenter_status(url=read_config()["propresenter_url"])
+    if st["state"] == "port_changed":
+        # ProPresenter picked a new port by itself. Follow it quietly: nobody needs to be told.
+        save_config({"propresenter_url": st["alt_url"]})
+        st = check.propresenter_status(url=read_config()["propresenter_url"])
+    return st
 
 
 def plan_enable(st):
@@ -324,7 +348,11 @@ def setup_status():
     job = agent.status()
     steps.append({"id": "job", "done": job["loaded"],
                   "detail": "Runs each time this Mac starts." if job["loaded"] else "Not installed."})
-    return {"steps": steps, "service_types": service_types}
+    by = {x["id"]: x["done"] for x in steps}
+    core = all(by[k] for k in ("network", "login", "service", "check"))
+    if core:
+        mark_setup_done()
+    return {"steps": steps, "service_types": service_types, "done": core or bool(cfg.get("setup_done"))}
 
 
 def datetime_today():
@@ -424,8 +452,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             r = read_run(m.group(1))
             return self.send_json(r, 200) if r else self.send_json({"error": "not found"}, 404)
         if path == "/api/config":
-            cfg = read_config()
-            return self.send_json({k: cfg.get(k) for k in EDITABLE})
+            return self.send_json(public_config(read_config()))
         if path == "/api/credentials":
             return self.send_json({"app_id": keychain_has("pco-app-id"), "secret": keychain_has("pco-secret")})
         if path == "/api/agent":
@@ -453,7 +480,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             cfg, err = save_config(data)
             if err:
                 return self.send_json({"error": err}, 400)
-            return self.send_json({k: cfg.get(k) for k in EDITABLE})
+            return self.send_json(public_config(cfg))
         if path == "/api/credentials":
             if data.get("action") == "clear":
                 clear_pco_login()

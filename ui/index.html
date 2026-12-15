@@ -59,6 +59,12 @@
   button:hover { border-color: var(--muted); }
   button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
   button:disabled { opacity: .55; cursor: default; }
+  button.busy:disabled { opacity: .9; cursor: progress; }
+  .spin { display: inline-block; width: 1em; height: 1em; margin-right: .5em; vertical-align: -0.15em; border-radius: 50%;
+          border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; border-right-color: currentColor; opacity: .6; } }
+  .stale { opacity: .5; pointer-events: none; transition: opacity 150ms ease; }
   button.danger { color: var(--bad); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   input[type=text], input[type=password], input[type=number], input[type=date] {
@@ -134,6 +140,11 @@
   .goodlist li:first-child { border-top: 0; }
   button.big { padding: 10px 20px; font-size: 16px; }
   button.sm { padding: 6px 13px; font-size: 14px; }
+  details.step > summary { list-style: none; cursor: pointer; }
+  details.step > summary::-webkit-details-marker { display: none; }
+  details.step > summary::after { content: "▾"; color: var(--muted); margin-left: 4px; }
+  details.step:not([open]) > summary::after { content: "▸"; }
+  details.step:not([open]) > summary { margin-bottom: 0; }
   .step-head { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
   .step-head h2 { margin: 0; flex: 1; }
   .num { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center;
@@ -243,6 +254,30 @@ async function copyText(text, btn) {
   setTimeout(() => { btn.textContent = old; }, 1600);
 }
 
+// Any button that starts something slow shows a spinner and what it's doing until it's finished.
+function busy(btn, label) {
+  const kids = [...btn.childNodes];
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  btn.classList.add("busy");
+  btn.replaceChildren(el("span", { class: "spin", "aria-hidden": "true" }), label);
+  return () => {
+    btn.disabled = false;
+    btn.removeAttribute("aria-busy");
+    btn.classList.remove("busy");
+    btn.replaceChildren(...kids);
+  };
+}
+
+// The big "Check again" button doubles as the page-wide indicator, and the
+// results below it fade while they're being refreshed.
+let runIdle = null;
+function setRunBusy(on) {
+  if (on && !runIdle) runIdle = busy($("run"), "Checking…");
+  if (!on && runIdle) { runIdle(); runIdle = null; }
+  $("view-results").classList.toggle("stale", on);
+}
+
 // ---- tabs ------------------------------------------------------------------
 const TABS = ["setup", "results", "history", "settings"];
 let setupComplete = true;
@@ -277,13 +312,16 @@ function sectionText(s, i) {
   return s.pco_sections.slice(i.first, i.last + 1).map((x) => x.lines.join("\n")).join("\n\n");
 }
 
-async function markOk(s, i, run, ignore) {
-  await api("/api/ignore", { title: s.title, kind: i.kind, pco: i.pco, pp: i.pp, ignore });
-  recheck(run);
+async function markOk(s, i, run, ignore, btn) {
+  const idle = btn ? busy(btn, "Saving…") : null;
+  try { await api("/api/ignore", { title: s.title, kind: i.kind, pco: i.pco, pp: i.pp, ignore }); }
+  catch (e) { if (idle) idle(); throw e; }
+  recheck(run, btn);
 }
 
-function recheck(run) {
-  $("run").disabled = true;
+function recheck(run, btn) {
+  setRunBusy(true);
+  if (btn && !btn.classList.contains("busy")) busy(btn, "Checking…");
   api("/api/run", { date: run.target_date }).catch(() => {});
   viewing = "latest";
   showTab("results");
@@ -316,7 +354,7 @@ function issueView(i, s, run) {
     el("div", { class: "fixbar" }, copyBtn,
       el("button", { class: "sm", text: "ProPresenter is right",
         title: "Keep the ProPresenter version. Stops flagging this, and adds it to the list for the worship leader.",
-        onclick: () => markOk(s, i, run, true) })));
+        onclick: (e) => markOk(s, i, run, true, e.currentTarget) })));
 }
 
 const strongFresh = (s) => !!s.start_fresh && !s.suggested_groups;
@@ -366,7 +404,7 @@ function ignoredView(s, run) {
     el("summary", { text: plural(s.ignored.length, "difference") + " kept as ProPresenter’s version" }),
     s.ignored.map((i) => el("div", { class: "status-line", style: "justify-content:space-between" },
       el("span", { class: "muted", text: i.section + ": " + quote(clip(i.pco, 6) || "nothing") + " vs " + quote(clip(i.pp, 6) || "nothing") }),
-      el("button", { class: "sm", text: "Undo", onclick: () => markOk(s, i, run, false) }))));
+      el("button", { class: "sm", text: "Undo", onclick: (e) => markOk(s, i, run, false, e.currentTarget) }))));
 }
 
 // When the box above already says what to do for the whole song, the line-by-line
@@ -388,12 +426,14 @@ function problemSong(s, run) {
   const msg = el("span", { class: "msg", "aria-live": "polite" });
   const bar = el("div", { class: "songbar" });
   if (s.pp_uuid) {
-    bar.append(el("button", { class: "sm", text: "Show in ProPresenter", onclick: async () => {
+    bar.append(el("button", { class: "sm", text: "Show in ProPresenter", onclick: async (ev) => {
+      const idle = busy(ev.currentTarget, "Opening…");
       try { await api("/api/focus", { uuid: s.pp_uuid }); msg.className = "msg ok"; msg.textContent = "Opened in ProPresenter"; }
       catch (e) { msg.className = "msg bad"; msg.textContent = e.message; }
+      idle();
     } }));
   }
-  bar.append(el("button", { class: "sm primary", text: "I fixed it, check again", onclick: () => recheck(run) }), msg);
+  bar.append(el("button", { class: "sm primary", text: "I fixed it, check again", onclick: (e) => recheck(run, e.currentTarget) }), msg);
   const notes = [...s.warnings.map((t) => "Warning: " + t), ...s.notes];
   return el("div", { class: "panel" },
     el("div", { style: "display:flex;gap:12px;align-items:center;justify-content:space-between" },
@@ -460,6 +500,18 @@ function renderRun(r, past) {
     return;
   }
   $("sub").textContent = (r.plan ? r.plan + " · " : "") + "checked " + when(r.ran_at);
+  if (r.status === "error" && r.error_code === "no_playlist") {
+    root.append(el("div", { class: "panel", role: "alert" },
+      el("h2", { text: "This week’s plan isn’t in ProPresenter yet" }),
+      el("p", { text: "Bring it in from Planning Center, then press “Check again”. It takes about a minute." }),
+      el("ol", { class: "how" },
+        el("li", { text: "In ProPresenter, click the + next to the library and choose Planning Center Service." }),
+        el("li", { text: "Pick your service and this week’s plan (press Refresh if it’s missing), then click Select." }),
+        el("li", { text: "For any song that didn’t link by itself, click it, choose Link, and pick the song from your library." })),
+      el("p", { class: "muted small", text: "If ProPresenter asks you to log in to Planning Center, do that and click Allow." }),
+      el("button", { class: "primary", text: "Check again", onclick: (e) => { busy(e.currentTarget, "Checking…"); $("run").click(); } })));
+    return;
+  }
   if (r.status === "error") {
     root.append(el("div", { class: "banner error", role: "alert" }, el("span", { class: "icon", text: "!" }),
       el("div", {}, el("strong", { text: "The check couldn’t run" }), r.error),
@@ -512,23 +564,28 @@ async function poll() {
   for (;;) {
     let s;
     try { s = await api("/api/status"); } catch (e) { break; }
-    $("run").disabled = s.running;
+    setRunBusy(s.running);
     $("cancel").hidden = !s.running;
     if (s.running) {
       box.hidden = false;
-      box.replaceChildren(el("strong", { text: "Checking your songs…" }), el("span", { class: "muted", text: "  This takes a few seconds." }));
+      box.replaceChildren(el("span", { class: "spin", "aria-hidden": "true" }), el("strong", { text: "Checking your songs…" }), el("span", { class: "muted", text: "  This takes a few seconds." }));
       await new Promise((r) => setTimeout(r, 1200));
       continue;
     }
     box.hidden = true;
-    if (s.finished) { viewing = "latest"; await loadLatest(); }
+    if (s.finished) {
+      viewing = "latest";
+      await loadLatest();
+      // the first successful check is what finishes first-time setup
+      if (!setupComplete) api("/api/setup").then(markSetup).catch(() => {});
+    }
     break;
   }
   polling = false;
 }
 
 $("run").addEventListener("click", async () => {
-  $("run").disabled = true;
+  setRunBusy(true);
   try { await api("/api/run", {}); } catch (e) { /* already running is fine */ }
   viewing = "latest";
   showTab("results");
@@ -562,8 +619,10 @@ function ppControls(st, rerender) {
   const bar = el("div", { class: "fixbar" });
   const confirmBox = el("div", { class: "confirm", hidden: true });
   const action = (btn, fn) => async () => {
-    btn.disabled = true; msg.className = "msg"; msg.textContent = "Working… this can take up to a minute.";
-    try { await fn(); await rerender(); } catch (e) { msg.className = "msg bad"; msg.textContent = e.message; btn.disabled = false; }
+    const idle = busy(btn, "Working…");
+    msg.className = "msg";
+    msg.replaceChildren(el("span", { class: "spin", "aria-hidden": "true" }), "This can take up to a minute…");
+    try { await fn(); await rerender(); } catch (e) { msg.className = "msg bad"; msg.textContent = e.message; idle(); }
   };
   const button = (label, fn, cls) => { const b = el("button", { class: cls || "", text: label }); b.addEventListener("click", action(b, fn)); bar.append(b); };
   if (st.state === "not_running") button("Open ProPresenter with the network on", () => api("/api/propresenter", { action: "enable" }), "primary");
@@ -589,13 +648,13 @@ function credBlock(creds, rerender, prefix) {
   const appId = el("input", { type: "text", id: prefix + "-appid", autocomplete: "off", spellcheck: "false" });
   const secret = el("input", { type: "password", id: prefix + "-secret", autocomplete: "off", spellcheck: "false" });
   const saveBtn = el("button", { class: "primary", text: "Save and test", onclick: async () => {
-    saveBtn.disabled = true; msg.className = "msg"; msg.textContent = "Checking with Planning Center…";
+    const idle = busy(saveBtn, "Checking…"); msg.className = "msg"; msg.textContent = "Checking with Planning Center…";
     try {
       const r = await api("/api/credentials", { app_id: appId.value, secret: secret.value });
       appId.value = ""; secret.value = "";
       flash = "Saved. Planning Center accepted the login" + (r.service_types.length ? ". Services found: " + r.service_types.join(", ") + "." : ".");
       rerender();
-    } catch (e) { msg.className = "msg bad"; msg.textContent = e.message; saveBtn.disabled = false; }
+    } catch (e) { msg.className = "msg bad"; msg.textContent = e.message; idle(); }
   } });
   const form = el("div", { hidden: saved },
     field(prefix + "-appid", "Application ID", appId), field(prefix + "-secret", "Secret", secret), saveBtn);
@@ -609,13 +668,14 @@ function credBlock(creds, rerender, prefix) {
     saved ? el("div", { class: "fixbar" }, replaceBtn, removeBtn) : null, form, msg);
 }
 
-async function changeAgent(action, msg, rerender) {
+async function changeAgent(action, msg, rerender, btn) {
+  const idle = btn ? busy(btn, "Working…") : null;
   try { await api("/api/agent", { action }); rerender(); }
-  catch (e) { msg.className = "msg bad"; msg.textContent = e.message; }
+  catch (e) { msg.className = "msg bad"; msg.textContent = e.message; if (idle) idle(); }
 }
 
 async function startCheck(date) {
-  $("run").disabled = true;
+  setRunBusy(true);
   try { await api("/api/run", { date }); } catch (e) { /* already running is fine */ }
   viewing = "latest";
   showTab("results");
@@ -624,7 +684,7 @@ async function startCheck(date) {
 
 // ---- setup -----------------------------------------------------------------
 function markSetup(s) {
-  setupComplete = s.steps.slice(0, 4).every((x) => x.done);
+  setupComplete = !!s.done;
   $("tab-setup").textContent = setupComplete ? "Setup" : "Setup ●";
   $("tab-setup").hidden = setupComplete && $("view-setup").hidden;
 }
@@ -632,8 +692,9 @@ function markSetup(s) {
 const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener noreferrer", text });
 
 function stepCard(n, title, step, ...kids) {
-  return el("div", { class: "panel" },
-    el("div", { class: "step-head" },
+  // Finished steps fold away; only what still needs doing stays open.
+  return el("details", { class: "panel step", open: !step.done },
+    el("summary", { class: "step-head" },
       el("span", { class: "num" + (step.done ? " done" : ""), text: step.done ? "✓" : String(n) }),
       el("h2", { text: title }),
       el("span", { class: "pill " + (step.done ? "ok" : "warn"), text: step.done ? "Done" : "To do" })),
@@ -647,7 +708,7 @@ async function renderSetup() {
   const [s, pp, creds, agent] = await Promise.all([api("/api/setup"), api("/api/propresenter"), api("/api/credentials"), api("/api/agent")]);
   markSetup(s);
   const by = Object.fromEntries(s.steps.map((x) => [x.id, x]));
-  root.replaceChildren(el("p", { class: "muted", text: "Do these in order. Each step ticks itself off as soon as it’s done, and you can come back any time." }));
+  root.replaceChildren(el("p", { class: "muted", text: "You only do this once. Each step ticks itself off as soon as it’s done, and finished steps fold away. After your first check this page stays out of your way and opens straight to the results." }));
 
   root.append(stepCard(1, "Turn on ProPresenter’s network", by.network,
     el("p", { text: "This tool reads your songs from ProPresenter over your Mac’s own network connection. Nothing leaves your computer." }),
@@ -673,13 +734,14 @@ async function renderSetup() {
   root.append(stepCard(3, "Choose your service", by.service,
     el("p", { text: "In Planning Center Services, your plans are grouped by service (for example “Sunday Worship”). Pick the one this tool should check." }),
     field("setup-service", "Service", pick),
-    el("button", { class: "primary", text: "Save", onclick: async () => {
+    el("button", { class: "primary", text: "Save", onclick: async (ev) => {
       if (!pick.value) return;
+      const idle = busy(ev.currentTarget, "Saving…");
       try { await api("/api/config", { service_type_name: pick.value }); renderSetup(); }
-      catch (e) { svcMsg.className = "msg bad"; svcMsg.textContent = e.message; }
+      catch (e) { svcMsg.className = "msg bad"; svcMsg.textContent = e.message; idle(); }
     } }), svcMsg));
 
-  root.append(stepCard(4, "Get the plan into ProPresenter", by.plan,
+  root.append(stepCard(4, "Bring this week’s plan into ProPresenter (every week)", by.plan,
     el("p", { text: "Use ProPresenter’s own Planning Center connection. It links each song in the plan to a song in ProPresenter. This tool then checks that those songs match Planning Center’s lyrics and order." }),
     el("ol", { class: "how" },
       el("li", { text: "In ProPresenter open Settings and find the Planning Center login (under Services, or Integrations in newer versions; if you don’t see it, turn on “Show House of Worship Integrations” in Settings → General). Click Log In, sign in, and click Allow." }),
@@ -687,20 +749,20 @@ async function renderSetup() {
       el("li", { text: "Pick your service and the plan you want (press Refresh if it’s missing), then click Select. It appears as a playlist named after the date." }),
       el("li", { text: "Songs with the same name as one in your library link automatically. For any that don’t, click Link and choose the song from your library." })),
     el("p", { class: "muted small", text: "Menu names can differ slightly between ProPresenter versions." }),
-    el("button", { text: "Check again", onclick: renderSetup })));
+    el("button", { text: "Check again", onclick: (e) => { busy(e.currentTarget, "Checking…"); renderSetup(); } })));
 
   root.append(stepCard(5, "Run the first check", by.check,
     el("p", { text: "This compares every song in the plan with Planning Center." }),
     el("div", { class: "fixbar" },
-      el("button", { class: "primary", text: "Check the songs now", onclick: () => startCheck() }),
+      el("button", { class: "primary", text: "Check the songs now", onclick: (e) => { busy(e.currentTarget, "Checking…"); startCheck(); } }),
       by.check.done ? el("button", { text: "See results", onclick: () => showTab("results") }) : null)));
 
   const jobMsg = el("span", { class: "msg", "aria-live": "polite" });
   root.append(stepCard(6, "Run it automatically", by.job,
     el("p", { text: "When this Mac starts, the check runs by itself and this page opens with the result, so you can see at a glance whether you’re ready." }),
     agent.installed
-      ? el("button", { class: "danger", text: "Turn off", onclick: () => changeAgent("remove", jobMsg, renderSetup) })
-      : el("button", { class: "primary", text: "Turn on", onclick: () => changeAgent("install", jobMsg, renderSetup) }),
+      ? el("button", { class: "danger", text: "Turn off", onclick: (e) => changeAgent("remove", jobMsg, renderSetup, e.currentTarget) })
+      : el("button", { class: "primary", text: "Turn on", onclick: (e) => changeAgent("install", jobMsg, renderSetup, e.currentTarget) }),
     jobMsg));
 }
 
@@ -727,7 +789,8 @@ async function renderSettings() {
     field("f-wait", "Wait up to (minutes)", f.wait, "When the computer starts, wait this long for the network, ProPresenter, and the playlist to appear."),
     el("div", { class: "check" }, f.notify, el("label", { for: "f-notify", text: "Show a notification with the result" })),
     el("div", { class: "check" }, f.launch, el("label", { for: "f-launch", text: "Open ProPresenter automatically if it isn’t running" })),
-    el("button", { class: "primary", text: "Save", onclick: async () => {
+    el("button", { class: "primary", text: "Save", onclick: async (ev) => {
+      const idle = busy(ev.currentTarget, "Saving…");
       try {
         await api("/api/config", {
           service_type_name: f.name.value, propresenter_url: f.url.value, wait_minutes: Number(f.wait.value),
@@ -735,18 +798,19 @@ async function renderSettings() {
         });
         msg.className = "msg ok"; msg.textContent = "Saved";
       } catch (e) { msg.className = "msg bad"; msg.textContent = e.message; }
+      idle();
     } }), msg));
 
   const results = el("div", { "aria-live": "polite" });
   const testBtn = el("button", { text: "Test connections", onclick: async () => {
-    testBtn.disabled = true; results.replaceChildren(el("span", { class: "muted", text: "Testing…" }));
+    const idle = busy(testBtn, "Testing…"); results.replaceChildren(el("span", { class: "muted", text: "Contacting ProPresenter and Planning Center…" }));
     try {
       const t = await api("/api/test", {});
       results.replaceChildren(
         el("div", { class: "status-line" }, el("strong", { text: t.propresenter.ok ? "✓ ProPresenter" : "✕ ProPresenter" }), el("span", { class: "muted", text: t.propresenter.detail })),
         el("div", { class: "status-line" }, el("strong", { text: t.planning_center.ok ? "✓ Planning Center" : "✕ Planning Center" }), el("span", { class: "muted", text: t.planning_center.detail })));
     } catch (e) { results.replaceChildren(el("span", { class: "msg bad", text: e.message })); }
-    testBtn.disabled = false;
+    idle();
   } });
   root.append(el("div", { class: "panel" },
     el("h2", { text: "Planning Center login" }), credBlock(creds, renderSettings, "settings"),
@@ -758,8 +822,8 @@ async function renderSettings() {
     el("p", { text: agent.loaded ? "✓ On. The check runs automatically each time this Mac starts." : agent.installed ? "Installed but not running. Try turning it off and on again." : "Off. The check only runs when you press the button here." }),
     el("p", { class: "muted small", text: "Turning it on also starts a check right away. Log file: " + agent.log }),
     agent.installed
-      ? el("button", { class: "danger", text: "Turn off", onclick: () => changeAgent("remove", agentMsg, renderSettings) })
-      : el("button", { class: "primary", text: "Turn on", onclick: () => changeAgent("install", agentMsg, renderSettings) }),
+      ? el("button", { class: "danger", text: "Turn off", onclick: (e) => changeAgent("remove", agentMsg, renderSettings, e.currentTarget) })
+      : el("button", { class: "primary", text: "Turn on", onclick: (e) => changeAgent("install", agentMsg, renderSettings, e.currentTarget) }),
     agentMsg));
 
   const date = el("input", { type: "date", id: "adv-date" });
@@ -779,9 +843,12 @@ async function renderSettings() {
   const fromHash = location.hash.slice(1);
   if (TABS.includes(fromHash)) { showTab(fromHash); return; }
   try {
+    // Already set up: straight to the results, with nothing to look up first.
+    const cfg = await api("/api/config");
+    if (cfg.setup_done) { setupComplete = true; showTab("results"); return; }
     const s = await api("/api/setup");
     markSetup(s);
-    showTab(s.steps.slice(0, 4).every((x) => x.done) ? "results" : "setup");
+    showTab(s.done ? "results" : "setup");
   } catch (e) { showTab("results"); }
 })();
 </script>
