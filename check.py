@@ -53,6 +53,16 @@ class CannotRun(Exception):
     def __init__(self, message, code=None):
         super().__init__(message)
         self.code = code  # lets the page show the right help for the right problem
+        self.plan = None  # which service it was about, when known
+
+
+def plan_day(name):
+    """'December 20, 2026' -> 'Sunday, December 20'. None for anything else
+    (for example a multi-day plan), so the page falls back to the plain name."""
+    try:
+        return datetime.datetime.strptime(name, "%B %d, %Y").strftime("%A, %B %-d")
+    except ValueError:
+        return None
 
 
 # --- credentials / http ------------------------------------------------------
@@ -307,7 +317,7 @@ class ProPresenter:
             if uuid:
                 return self.get("/v1/playlist/" + uuid)
             if time.time() >= deadline:
-                raise CannotRun("ProPresenter doesn't have this week's plan (%s) yet." % name, code="no_playlist")
+                raise CannotRun("ProPresenter doesn't have the plan for %s yet." % (plan_day(name) or name), code="no_playlist")
             log("waiting for playlist '%s' to be pulled from Planning Center" % name)
             time.sleep(15)
 
@@ -559,7 +569,11 @@ def run(target):
     plan = pco.pick_plan(target)
     plan_name = plan["attributes"]["dates"]
     log("Planning Center plan: %s (id %s)" % (plan_name, plan["id"]))
-    pp_playlist = pp.playlist(plan_name)
+    try:
+        pp_playlist = pp.playlist(plan_name)
+    except CannotRun as e:
+        e.plan = plan_name
+        raise
     pp_items = [i for i in pp_playlist["items"] if i["type"] == "presentation"]
     log("ProPresenter playlist '%s': %d presentations" % (plan_name, len(pp_items)))
 
@@ -611,15 +625,16 @@ def run(target):
     failed = sum(1 for s in songs if s["status"] != "ok")
     return {
         "version": 1, "ran_at": now_iso(), "target_date": target.isoformat(),
-        "plan": plan_name, "plan_id": plan["id"],
+        "plan": plan_name, "plan_day": plan_day(plan_name), "plan_id": plan["id"],
         "status": "issues" if failed else "ok", "checked": len(songs), "failed": failed,
         "songs": songs, "error": None,
         "unmatched": [i["id"]["name"] for k, i in enumerate(pp_items) if k not in used],
     }
 
 
-def error_result(target, message, code=None):
-    return {"version": 1, "error_code": code, "ran_at": now_iso(), "target_date": target.isoformat(), "plan": None,
+def error_result(target, message, code=None, plan=None):
+    return {"version": 1, "error_code": code, "ran_at": now_iso(), "target_date": target.isoformat(), "plan": plan,
+            "plan_day": plan_day(plan) if plan else None,
             "plan_id": None, "status": "error", "checked": 0, "failed": 0, "songs": [],
             "unmatched": [], "error": message}
 
@@ -722,7 +737,7 @@ def main():
         result = run(target)
     except CannotRun as e:
         log("could not run: %s" % e)
-        save_result(error_result(target, str(e), getattr(e, "code", None)))
+        save_result(error_result(target, str(e), getattr(e, "code", None), getattr(e, "plan", None)))
         notify("Lyrics check could not run", str(e))
         if args.auto:
             open_ui()

@@ -474,14 +474,15 @@ function renderRun(r, past) {
       el("div", {}, el("strong", { text: "Nothing has been checked yet" }), "Press “Check again” to compare this week’s songs with Planning Center.")));
     return;
   }
-  $("sub").textContent = (r.plan ? r.plan + " · " : "") + "checked " + when(r.ran_at);
+  $("sub").textContent = (r.plan_day || r.plan ? (r.plan_day || r.plan) + " · " : "") + "checked " + when(r.ran_at);
   if (r.status === "error" && r.error_code === "no_playlist") {
+    const which = r.plan_day || r.plan;
     root.append(el("div", { class: "panel", role: "alert" },
-      el("h2", { text: "This week’s plan isn’t in ProPresenter yet" }),
+      el("h2", { text: which ? "The plan for " + which + " isn’t in ProPresenter yet" : "This week’s plan isn’t in ProPresenter yet" }),
       el("p", { text: "Bring it in from Planning Center, then press “Check again”. It takes about a minute." }),
       el("ol", { class: "how" },
         el("li", { text: "In ProPresenter, click the + next to the library and choose Planning Center Service." }),
-        el("li", { text: "Pick your service and this week’s plan (press Refresh if it’s missing), then click Select." }),
+        el("li", { text: "Pick your service and the plan for " + (which || "this week") + " (press Refresh if it’s missing), then click Select." }),
         el("li", { text: "For any song that didn’t link by itself, click it, choose Link, and pick the song from your library." })),
       el("p", { class: "muted small", text: "If ProPresenter asks you to log in to Planning Center, do that and click Allow." }),
       el("button", { class: "primary", text: "Check again", onclick: (e) => { busy(e.currentTarget, "Checking…"); $("run").click(); } })));

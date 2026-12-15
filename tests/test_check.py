@@ -213,6 +213,15 @@ class MarkingDifferencesOk(unittest.TestCase):
         self.assertEqual(check.load_ignored(), set())
 
 
+class NamingTheService(unittest.TestCase):
+    def test_plan_names_get_their_day(self):
+        self.assertEqual(check.plan_day("December 20, 2026"), "Sunday, December 20")
+        self.assertEqual(check.plan_day("December 24, 2026"), "Thursday, December 24")
+
+    def test_anything_else_falls_back(self):
+        self.assertIsNone(check.plan_day("December 24 & 25, 2026"))
+
+
 class StartingFresh(unittest.TestCase):
     def test_a_few_small_differences_are_fixed_in_place(self):
         self.assertFalse(check.needs_fresh_start(0.99, 1))
