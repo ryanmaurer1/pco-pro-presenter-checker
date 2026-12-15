@@ -164,7 +164,7 @@ class PCO:
             arr = arrs.get(arr_id)
             if arr is None or "sequence_full" not in arr["attributes"]:
                 arr = self.get("songs/%s/arrangements/%s" % (song_id, arr_id))["data"]
-            out.append({"title": it["attributes"]["title"], "song_id": song_id, "arrangement": arr["attributes"]})
+            out.append({"title": it["attributes"]["title"], "arrangement": arr["attributes"]})
         return out
 
 
@@ -566,7 +566,6 @@ def run(target):
             ratio = difflib.SequenceMatcher(None, want, title_key(pp_items[best]["id"]["name"])).ratio()
         arr_name = song["arrangement"].get("name")
         entry = {"title": song["title"], "pco_arrangement": arr_name, "pp_arrangement": None,
-                 "pco_song_url": ("https://services.planningcenteronline.com/songs/%s" % song["song_id"]) if song.get("song_id") else None,
                  "status": "ok", "issues": [], "warnings": [], "notes": []}
         songs.append(entry)
         if best is None or ratio < 0.6:
