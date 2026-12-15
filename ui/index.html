@@ -353,7 +353,7 @@ function issueView(i, s, run) {
       "The words Planning Center calls " + quote(e.section) + " are in ProPresenter’s " + quote(e.group) + "."))) : null,
     el("div", { class: "fixbar" }, copyBtn,
       el("button", { class: "sm", text: "ProPresenter is right",
-        title: "Keep the ProPresenter version. Stops flagging this, and adds it to the list for the worship leader.",
+        title: "Keep the ProPresenter version and stop flagging this.",
         onclick: (e) => markOk(s, i, run, true, e.currentTarget) })));
 }
 
@@ -412,7 +412,7 @@ function ignoredView(s, run) {
 function differences(s, run) {
   if (!s.issues.length) return null;
   const rows = [
-    el("p", { class: "muted small", style: "margin:0 0 4px", text: "Planning Center is the master copy, and the worship leader normally corrects it there. If ProPresenter is right, press “ProPresenter is right” and it goes on their list." }),
+    el("p", { class: "muted small", style: "margin:0 0 4px", text: "Planning Center is the master copy. If ProPresenter is the one that’s right, press “ProPresenter is right” to stop flagging it." }),
     ...s.issues.map((i) => issueView(i, s, run)),
   ];
   if (s.suggested_groups || strongFresh(s)) {
@@ -459,32 +459,6 @@ function goodSongs(songs, run) {
       ignoredView(s, run)))));
 }
 
-// Everything a volunteer kept as ProPresenter's version may be a mistake in Planning
-// Center. The worship leader normally corrects it there, so collect it for them.
-function adminLine(i) {
-  const where = i.section || "the song";
-  if (i.kind === "missing") return where + " is in Planning Center but not in ProPresenter. Is it needed?";
-  if (i.kind === "extra") return "ProPresenter has extra words in " + where + " (" + quote(clip(i.pp, 12)) + "). Should Planning Center have them?";
-  return where + ": Planning Center says " + quote(clip(i.pco, 12)) + ", ProPresenter has " + quote(clip(i.pp, 12)) + ".";
-}
-
-function adminNote(r) {
-  const songs = r.songs.filter((s) => s.ignored && s.ignored.length);
-  if (!songs.length) return null;
-  const count = songs.reduce((n, s) => n + s.ignored.length, 0);
-  const text = "Lyrics to check in Planning Center (from the " + (r.plan || "latest") + " plan):\n\n" +
-    songs.map((s) => s.title + "\n" + s.ignored.map((i) => "• " + adminLine(i)).join("\n")).join("\n\n");
-  const btn = el("button", { class: "sm primary", text: "Copy this list to send" });
-  btn.addEventListener("click", () => copyText(text, btn));
-  return el("div", { class: "panel" },
-    el("h2", { text: "For the worship leader (" + count + ")" }),
-    el("p", { class: "muted small", style: "margin:0 0 8px", text: "You kept ProPresenter’s version of these, so Planning Center may need correcting. The worship leader normally does that. If it can’t wait, you can fix it in Planning Center yourself." }),
-    songs.map((s) => el("div", { style: "margin-top:10px" },
-      el("strong", { text: s.title }),
-      el("ul", { style: "margin:4px 0 0;padding-left:20px" }, s.ignored.map((i) => el("li", { text: adminLine(i) }))))),
-    el("div", { class: "fixbar" }, btn));
-}
-
 function renderRun(r, past) {
   const root = $("view-results");
   root.replaceChildren();
@@ -524,14 +498,12 @@ function renderRun(r, past) {
     el("span", { class: "icon", text: ok ? "✓" : "✕" }),
     el("div", {},
       el("strong", { text: ok ? "You’re ready" : r.failed + " of " + plural(r.checked, "song") + " need fixing" }),
-      ok ? "All " + plural(r.checked, "song") + " match Planning Center." + (marked ? " (" + plural(marked, "difference") + " kept as ProPresenter’s version; see the worship leader’s list below.)" : "")
+      ok ? "All " + plural(r.checked, "song") + " match Planning Center." + (marked ? " (" + plural(marked, "difference") + " kept as ProPresenter’s version.)" : "")
          : "Fix these, then press “Check again”.")));
   const problems = r.songs.filter((s) => s.status !== "ok");
   const good = r.songs.filter((s) => s.status === "ok");
   problems.forEach((s) => root.append(problemSong(s, r)));
   if (good.length) root.append(goodSongs(good, r));
-  const forAdmin = adminNote(r);
-  if (forAdmin) root.append(forAdmin);
   if (r.unmatched.length) {
     root.append(el("details", { class: "correct" },
       el("summary", { text: "Items that weren’t checked (" + r.unmatched.length + ")" }),

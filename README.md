@@ -87,10 +87,10 @@ The buttons:
 
 - **Show in ProPresenter** jumps ProPresenter to that song.
 - **Copy correct text** copies Planning Center's wording so you can paste it in.
-- **ProPresenter is right** keeps ProPresenter's version and stops flagging it. The worship leader normally corrects Planning Center, so these are collected in a box called **For the worship leader**, with a **Copy this list to send** button. You can undo it under *kept as ProPresenter's version*. If the words ever change, it's flagged again.
+- **ProPresenter is right** keeps ProPresenter's version and stops flagging it. You can undo it under *kept as ProPresenter's version*. If the words ever change, it's flagged again.
 - **I fixed it, check again** re-checks so you can see the song turn green.
 
-Planning Center is the master copy. If you decide ProPresenter is the one that's right, press **ProPresenter is right** and send the worship leader's list to whoever looks after Planning Center so it can be corrected there.
+Planning Center is the master copy. If you decide ProPresenter is the one that's right, press **ProPresenter is right**.
 
 ## If something goes wrong
 
