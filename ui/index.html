@@ -331,7 +331,8 @@ function recheck(run, btn) {
 // One difference: what's wrong, both versions, and the two things you can do about it.
 function issueView(i, s, run) {
   const long = wordCount(i.pco) > 8 || wordCount(i.pp) > 8;
-  const headline = i.kind === "missing" ? i.section + " is missing from ProPresenter"
+  const headline = i.kind === "missing"
+      ? (i.whole === false ? i.section + " has missing text" : i.section + " is missing from ProPresenter")
     : i.kind === "extra" ? "ProPresenter has extra words in " + i.section
     : "Wording is different in " + i.section;
   const left = i.kind === "extra"

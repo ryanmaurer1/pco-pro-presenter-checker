@@ -416,6 +416,13 @@ def compare(pco_secs, pp_secs):
         else:
             merged.append(op)
 
+    # where each Planning Center section starts and ends in the word list, so an
+    # issue can say whether it covers whole sections or just part of one
+    sec_start, sec_end = {}, {}
+    for pos, n in enumerate(a_at):
+        sec_start.setdefault(n, pos)
+        sec_end[n] = pos
+
     issues = []
     for _, i1, i2, j1, j2 in merged:
         tag = "replace" if i2 > i1 and j2 > j1 else "delete" if i2 > i1 else "insert"
@@ -431,6 +438,7 @@ def compare(pco_secs, pp_secs):
             "pp": " ".join(b[j1:j2]),
             "before": " ".join(a[max(0, i1 - 3):i1]),
             "after": " ".join(a[i2:i2 + 3]),
+            "whole": bool(a) and i2 > i1 and i1 == sec_start[a_at[i1]] and i2 - 1 == sec_end[a_at[i2 - 1]],
         })
     return issues, notes
 

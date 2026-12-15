@@ -84,6 +84,17 @@ class Comparing(unittest.TestCase):
         self.assertEqual(issues[0]["kind"], "missing")
         self.assertEqual(issues[0]["pco"], "my chains are gone")
 
+    def test_a_whole_missing_section_is_marked_whole(self):
+        issues, _ = check.compare(secs(*self.base, ("Chorus 2", "My chains are gone")), secs(*self.base))
+        self.assertTrue(issues[0]["whole"])
+
+    def test_missing_words_inside_a_section_are_not_marked_whole(self):
+        pco = secs(("Verse 3", "Hail the heaven born prince of peace hark the herald angels sing"))
+        pp = secs(("Verse 3", "Hail the heaven born prince of peace"))
+        issues, _ = check.compare(pco, pp)
+        self.assertEqual(issues[0]["kind"], "missing")
+        self.assertFalse(issues[0]["whole"])
+
     def test_wrong_order_is_found(self):
         issues, _ = check.compare(secs(*self.base), secs(self.base[1], self.base[0]))
         self.assertTrue(issues)
