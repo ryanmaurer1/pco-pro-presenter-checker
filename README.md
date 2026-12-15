@@ -57,14 +57,14 @@ Pick the service your plans live under (for example "Sunday Worship").
 Press **Check the songs now**. You'll see the results in a few seconds.
 
 ### 6. Run it automatically
-Turn on **Run it automatically**. From then on, the check runs by itself every time you start this Mac and sign in. If everything matches you just get a notification. If something is different, the results page opens.
+Turn on **Run it automatically**. From then on, the check runs by itself every time you start this Mac and sign in, and the results page opens so you can see at a glance whether you're ready.
 
 ---
 
 ## Every Sunday
 
 1. Turn on the computer and sign in. (Make sure the week's plan has been brought into ProPresenter as in step 4, and ProPresenter is open.)
-2. You'll get a notification, or the results page will open by itself.
+2. The results page opens by itself (you'll also get a notification if your Mac allows them).
 3. Fix anything it flags, press **I fixed it, check again**, and you're done.
 
 ---
@@ -87,10 +87,10 @@ The buttons:
 
 - **Show in ProPresenter** jumps ProPresenter to that song.
 - **Copy correct text** copies Planning Center's wording so you can paste it in.
-- **This is fine** means ProPresenter is the one that's right (or it doesn't matter), so stop flagging it. You can undo it under *marked as fine*. If the words ever change, it's flagged again.
+- **ProPresenter is right** keeps ProPresenter's version and stops flagging it. The worship leader normally corrects Planning Center, so these are collected in a box called **For the worship leader**, with an **Open in Planning Center** link for each song and a **Copy this list to send** button. You can undo it under *kept as ProPresenter's version*. If the words ever change, it's flagged again.
 - **I fixed it, check again** re-checks so you can see the song turn green.
 
-Planning Center is treated as the right version. If you decide Planning Center is the one with the mistake, press **This is fine** and ask whoever looks after Planning Center to correct the lyrics there.
+Planning Center is the master copy. If you decide ProPresenter is the one that's right, press **ProPresenter is right** and send the worship leader's list to whoever looks after Planning Center so it can be corrected there.
 
 ## If something goes wrong
 

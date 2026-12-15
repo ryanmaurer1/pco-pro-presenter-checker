@@ -164,7 +164,7 @@ class PCO:
             arr = arrs.get(arr_id)
             if arr is None or "sequence_full" not in arr["attributes"]:
                 arr = self.get("songs/%s/arrangements/%s" % (song_id, arr_id))["data"]
-            out.append({"title": it["attributes"]["title"], "arrangement": arr["attributes"]})
+            out.append({"title": it["attributes"]["title"], "song_id": song_id, "arrangement": arr["attributes"]})
         return out
 
 
@@ -566,6 +566,7 @@ def run(target):
             ratio = difflib.SequenceMatcher(None, want, title_key(pp_items[best]["id"]["name"])).ratio()
         arr_name = song["arrangement"].get("name")
         entry = {"title": song["title"], "pco_arrangement": arr_name, "pp_arrangement": None,
+                 "pco_song_url": ("https://services.planningcenteronline.com/songs/%s" % song["song_id"]) if song.get("song_id") else None,
                  "status": "ok", "issues": [], "warnings": [], "notes": []}
         songs.append(entry)
         if best is None or ratio < 0.6:
@@ -682,7 +683,7 @@ def main():
     ap.add_argument("--no-notify", action="store_true")
     ap.add_argument("--wait-minutes", type=float, help="override how long to wait for ProPresenter/Planning Center")
     ap.add_argument("--auto", action="store_true",
-                    help="unattended run (used by the login job): open the status page if there are problems")
+                    help="unattended run (used by the login job): open the status page with the result")
     ap.add_argument("--test-credentials", action="store_true",
                     help="verify the Planning Center login and service type, then exit")
     ap.add_argument("--test-connections", action="store_true",
@@ -714,6 +715,8 @@ def main():
         log("could not run: %s" % e)
         save_result(error_result(target, str(e)))
         notify("Lyrics check could not run", str(e))
+        if args.auto:
+            open_ui()
         return 2
 
     path = save_result(result)
@@ -726,6 +729,8 @@ def main():
             open_ui()
         return 1
     notify("Lyrics check passed", "All %d songs match Planning Center (%s)" % (result["checked"], result["plan"]))
+    if args.auto:
+        open_ui()
     return 0
 
 

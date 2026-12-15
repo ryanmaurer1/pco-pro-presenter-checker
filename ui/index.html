@@ -314,8 +314,8 @@ function issueView(i, s, run) {
     i.elsewhere && i.elsewhere.length ? el("div", { class: "found" }, i.elsewhere.map((e) => el("p", {},
       "The words Planning Center calls " + quote(e.section) + " are in ProPresenter’s " + quote(e.group) + "."))) : null,
     el("div", { class: "fixbar" }, copyBtn,
-      el("button", { class: "sm", text: "This is fine",
-        title: "ProPresenter is right, or it doesn’t matter. Stop flagging this.",
+      el("button", { class: "sm", text: "ProPresenter is right",
+        title: "Keep the ProPresenter version. Stops flagging this, and adds it to the list for the worship leader.",
         onclick: () => markOk(s, i, run, true) })));
 }
 
@@ -357,13 +357,13 @@ function whatToDo(s) {
   const n = s.issues.length;
   return el("div", { class: "todo" },
     el("h3", { text: n === 1 ? "1 thing to fix" : n + " things to fix" }),
-    el("p", { text: (n === 1 ? "Change it" : "Change them") + " in ProPresenter so " + (n === 1 ? "it matches" : "they match") + " Planning Center, or press “This is fine” if ProPresenter is the one that’s right." }));
+    el("p", { text: (n === 1 ? "Change it" : "Change them") + " in ProPresenter so " + (n === 1 ? "it matches" : "they match") + " Planning Center, or press “ProPresenter is right” if ProPresenter has it correct." }));
 }
 
 function ignoredView(s, run) {
   if (!s.ignored || !s.ignored.length) return null;
   return el("details", { class: "correct", style: "margin-top:10px" },
-    el("summary", { text: plural(s.ignored.length, "difference") + " marked as fine" }),
+    el("summary", { text: plural(s.ignored.length, "difference") + " kept as ProPresenter’s version" }),
     s.ignored.map((i) => el("div", { class: "status-line", style: "justify-content:space-between" },
       el("span", { class: "muted", text: i.section + ": " + quote(clip(i.pco, 6) || "nothing") + " vs " + quote(clip(i.pp, 6) || "nothing") }),
       el("button", { class: "sm", text: "Undo", onclick: () => markOk(s, i, run, false) }))));
@@ -374,7 +374,7 @@ function ignoredView(s, run) {
 function differences(s, run) {
   if (!s.issues.length) return null;
   const rows = [
-    el("p", { class: "muted small", style: "margin:0 0 4px", text: "Planning Center is treated as the right version." }),
+    el("p", { class: "muted small", style: "margin:0 0 4px", text: "Planning Center is the master copy, and the worship leader normally corrects it there. If ProPresenter is right, press “ProPresenter is right” and it goes on their list." }),
     ...s.issues.map((i) => issueView(i, s, run)),
   ];
   if (s.suggested_groups || strongFresh(s)) {
@@ -419,6 +419,34 @@ function goodSongs(songs, run) {
       ignoredView(s, run)))));
 }
 
+// Everything a volunteer kept as ProPresenter's version may be a mistake in Planning
+// Center. The worship leader normally corrects it there, so collect it for them.
+function adminLine(i) {
+  const where = i.section || "the song";
+  if (i.kind === "missing") return where + " is in Planning Center but not in ProPresenter. Is it needed?";
+  if (i.kind === "extra") return "ProPresenter has extra words in " + where + " (" + quote(clip(i.pp, 12)) + "). Should Planning Center have them?";
+  return where + ": Planning Center says " + quote(clip(i.pco, 12)) + ", ProPresenter has " + quote(clip(i.pp, 12)) + ".";
+}
+
+function adminNote(r) {
+  const songs = r.songs.filter((s) => s.ignored && s.ignored.length);
+  if (!songs.length) return null;
+  const count = songs.reduce((n, s) => n + s.ignored.length, 0);
+  const text = "Lyrics to check in Planning Center (from the " + (r.plan || "latest") + " plan):\n\n" +
+    songs.map((s) => s.title + (s.pco_song_url ? "\n" + s.pco_song_url : "") + "\n" + s.ignored.map((i) => "• " + adminLine(i)).join("\n")).join("\n\n");
+  const btn = el("button", { class: "sm primary", text: "Copy this list to send" });
+  btn.addEventListener("click", () => copyText(text, btn));
+  return el("div", { class: "panel" },
+    el("h2", { text: "For the worship leader (" + count + ")" }),
+    el("p", { class: "muted small", style: "margin:0 0 8px", text: "You kept ProPresenter’s version of these, so Planning Center may need correcting. The worship leader normally does that. If it can’t wait, you can fix it in Planning Center yourself using the link." }),
+    songs.map((s) => el("div", { style: "margin-top:10px" },
+      el("div", { style: "display:flex;gap:12px;align-items:baseline;justify-content:space-between" },
+        el("strong", { text: s.title }),
+        s.pco_song_url ? link(s.pco_song_url, "Open in Planning Center") : null),
+      el("ul", { style: "margin:4px 0 0;padding-left:20px" }, s.ignored.map((i) => el("li", { text: adminLine(i) }))))),
+    el("div", { class: "fixbar" }, btn));
+}
+
 function renderRun(r, past) {
   const root = $("view-results");
   root.replaceChildren();
@@ -446,12 +474,14 @@ function renderRun(r, past) {
     el("span", { class: "icon", text: ok ? "✓" : "✕" }),
     el("div", {},
       el("strong", { text: ok ? "You’re ready" : r.failed + " of " + plural(r.checked, "song") + " need fixing" }),
-      ok ? "All " + plural(r.checked, "song") + " match Planning Center." + (marked ? " (" + plural(marked, "difference") + " marked as fine.)" : "")
+      ok ? "All " + plural(r.checked, "song") + " match Planning Center." + (marked ? " (" + plural(marked, "difference") + " kept as ProPresenter’s version; see the worship leader’s list below.)" : "")
          : "Fix these, then press “Check again”.")));
   const problems = r.songs.filter((s) => s.status !== "ok");
   const good = r.songs.filter((s) => s.status === "ok");
   problems.forEach((s) => root.append(problemSong(s, r)));
   if (good.length) root.append(goodSongs(good, r));
+  const forAdmin = adminNote(r);
+  if (forAdmin) root.append(forAdmin);
   if (r.unmatched.length) {
     root.append(el("details", { class: "correct" },
       el("summary", { text: "Items that weren’t checked (" + r.unmatched.length + ")" }),
@@ -669,7 +699,7 @@ async function renderSetup() {
 
   const jobMsg = el("span", { class: "msg", "aria-live": "polite" });
   root.append(stepCard(6, "Run it automatically", by.job,
-    el("p", { text: "When this Mac starts, the check runs by itself. If everything matches you get a notification. If something is different, this page opens." }),
+    el("p", { text: "When this Mac starts, the check runs by itself and this page opens with the result, so you can see at a glance whether you’re ready." }),
     agent.installed
       ? el("button", { class: "danger", text: "Turn off", onclick: () => changeAgent("remove", jobMsg, renderSetup) })
       : el("button", { class: "primary", text: "Turn on", onclick: () => changeAgent("install", jobMsg, renderSetup) }),

@@ -169,5 +169,5 @@ Exit code: 0 all songs match, 1 mismatches found, 2 could not run.
 | `agent.py` | installs / removes the macOS login job |
 | `Lyrics Check.command` | the double-click launcher for non-technical users |
 | `install.sh`, `uninstall.sh`, `ui.sh` | terminal equivalents |
-| `ignored.json` (not in git) | differences a person marked "This is fine"; keyed by song + both sides' words |
+| `ignored.json` (not in git) | differences a person kept as ProPresenter's version ("ProPresenter is right"); keyed by song + both sides' words |
 | `tests/` | `python3 -I -m unittest discover -s tests` |
